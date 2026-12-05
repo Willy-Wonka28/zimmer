@@ -1,0 +1,8 @@
+_design_tmp/
+zimmer/node_modules/
+zimmer/dist/
+.env
+.env.local
+*.log
+testout.txt
+.DS_Store
