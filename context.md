@@ -2,7 +2,7 @@
 
 ## status
 phase: section A complete
-last verified: `node --test tests/` -> 63 pass / 0 fail; `npm run build` -> clean
+last verified: `node --test tests/` -> 63 pass / 0 fail; `npm run build` -> clean (after Flourish-style hero pass)
 
 ## done
 - Repo at `zimmer/zimmer` (Node 22+, ESM). Backend is dependency-free `.mjs` under `src/server/`.
@@ -26,6 +26,8 @@ last verified: `node --test tests/` -> 63 pass / 0 fail; `npm run build` -> clea
 - Frontend on design base: `src/frontend/` — Landing, Chat, Pricing, ChartCard, LimitModal,
   wordmark per-character gradient-border hover, 3 tiers (Free / Pro $1 / Flo $5), blue wallet,
   usage meter, GIF/MP4 + copy-embed, timeframe + theme controls only.
+- Landing hero reworked to Flourish-style editorial headline (no oversized hero wordmark,
+  blue highlight box + violet bar), light-only. Chat/Pricing keep the dark toggle.
 - `.done` created at project root.
 
 ## gotchas

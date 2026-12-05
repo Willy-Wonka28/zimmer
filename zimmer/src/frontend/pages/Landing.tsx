@@ -20,17 +20,22 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
     <div className="light min-h-full bg-bg text-ink">
       <SiteNav current="home" onHome={onHome} onPricing={onPricing} onGetStarted={() => onGetStarted?.()} />
 
-      {/* Hero */}
-      <section className="mx-auto max-w-6xl px-5 pt-16 text-center sm:px-8 sm:pt-24">
-        <Wordmark className="text-[96px] sm:text-[150px] lg:text-[190px]" />
-        <h1 className="mx-auto mt-8 max-w-2xl text-[24px] font-medium leading-snug tracking-[-0.01em] sm:text-[30px]">
-          Type what you want to see.{' '}
-          <span className="bg-gradient-to-r from-blue via-violet to-pink bg-clip-text text-transparent">
-            Get a live, animated crypto chart
+      {/* Hero — Flourish-style editorial headline, no oversized wordmark. */}
+      <section className="mx-auto max-w-5xl px-5 pt-16 text-center sm:px-8 sm:pt-24">
+        <h1 className="mx-auto max-w-4xl text-[38px] font-semibold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[56px] lg:text-[66px]">
+          Type what you want to see. Get a{' '}
+          <span className="relative inline-block whitespace-nowrap">
+            <span className="absolute inset-x-[-0.12em] inset-y-[0.04em] -z-10 bg-blue-soft" aria-hidden />
+            <span className="relative text-blue-deep">live, animated</span>
           </span>{' '}
-          you can embed anywhere.
+          crypto chart you can{' '}
+          <span className="whitespace-nowrap text-violet">
+            <span className="mr-[0.06em] inline-block h-[0.72em] w-[0.12em] translate-y-[0.04em] bg-violet-soft align-baseline" aria-hidden />
+            embed anywhere
+          </span>
+          .
         </h1>
-        <p className="mx-auto mt-4 max-w-xl text-[16px] leading-relaxed text-muted sm:text-[17px]">
+        <p className="mx-auto mt-6 max-w-2xl text-[17px] leading-relaxed text-muted sm:text-[20px]">
           Prices and volumes from CoinGecko, on-chain Solana pools from GeckoTerminal — drawn the moment you ask.
         </p>
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
