@@ -1,17 +1,17 @@
 /**
  * Hosted MCP server front door. Exposes the SAME tool definitions as the
- * website chat API (imported from mcp/tools.mjs) and delegates to the one
+ * website chat API (imported from mcp/tools.ts) and delegates to the one
  * shared pipeline. Calling agents bring their own LLM key on their host; Zimmer
  * only authenticates the Zimmer account tied to the connection and applies the
  * same quota logic.
  */
-import { zimmerToolDefinitions } from './tools.mjs'
+import { zimmerToolDefinitions } from './tools.ts'
 
 /**
  * Protocol-agnostic MCP handler. A transport adapter (SSE/stdio) calls these.
- * @param {ReturnType<import('../pipeline/pipeline.mjs').createPipeline>} pipeline
+ * @param {ReturnType<import('../pipeline/pipeline.ts').createPipeline>} pipeline
  */
-export function createMcpServer(pipeline) {
+export function createMcpServer(pipeline: any) {
   return {
     /** MCP `tools/list` — exactly the canonical definitions. */
     listTools() {
@@ -19,7 +19,7 @@ export function createMcpServer(pipeline) {
     },
 
     /** MCP `tools/call`. */
-    async callTool(name, args, auth = {}) {
+    async callTool(name: string, args: any, auth: any = {}) {
       if (name === 'decline_request') {
         return {
           content: [{ type: 'text', text: args?.suggestion || args?.reason || 'No chart available.' }],

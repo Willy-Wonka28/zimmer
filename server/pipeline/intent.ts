@@ -4,7 +4,7 @@
  * The LLM only *chooses*; it never constructs a data query. Its output is
  * validated against the cached CoinGecko MCP tool list (static discovery).
  */
-import { COINGECKO_MCP_TOOLS, coingeckoMcpToolNames } from '../mcp/coingecko-tools.mjs'
+import { COINGECKO_MCP_TOOLS, coingeckoMcpToolNames } from '../mcp/coingecko-tools.ts'
 
 /** Answerable when it maps to a data/chart family the tools actually expose. */
 const ANSWERABLE = [
@@ -50,7 +50,10 @@ const SUGGESTIONS = [
  * @param {string} prompt
  * @param {{ classify?: (p:string, tools:string[])=>object, tools?: {name:string}[] }} [opts]
  */
-export async function classifyIntent(prompt, opts = {}) {
+export async function classifyIntent(
+  prompt: string,
+  opts: { classify?: (p: string, tools: string[]) => any; tools?: { name: string }[] } = {},
+) {
   const tools = opts.tools ?? COINGECKO_MCP_TOOLS
   const toolNames = tools.map((t) => t.name)
   const classify = opts.classify ?? heuristicClassifier

@@ -16,7 +16,7 @@ const PALETTE = [
 ]
 
 /** @param {{values?: number[], title?: string}} chart */
-export function renderGif(chart = {}) {
+export function renderGif(chart: { values?: number[]; title?: string } = {}) {
   const values = normalizeValues(chart.values)
   const frames = [renderFrame(values, 0.55), renderFrame(values, 1)]
   return encodeGif(frames, 2, 8)

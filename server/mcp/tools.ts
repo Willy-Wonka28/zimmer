@@ -5,10 +5,10 @@
  *   - the website chat API passes `zimmerToolDefinitions()` to its LLM
  *   - the hosted MCP server exposes the same definitions verbatim
  *
- * There is deliberately no second schema anywhere. `tests/mcp-parity.test.mjs`
+ * There is deliberately no second schema anywhere. `tests/mcp-parity.test.ts`
  * asserts the MCP server's `tools/list` equals the website's schema.
  */
-import { CHART_TYPES, chartParamsJsonSchema } from './chart-schema.mjs'
+import { CHART_TYPES, chartParamsJsonSchema } from './chart-schema.ts'
 
 const COIN_IDS =
   'Solana coin/network ids as accepted by CoinGecko (e.g. "solana", "bonk", "jupiter-exchange-solana").'

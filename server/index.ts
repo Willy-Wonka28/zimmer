@@ -1,5 +1,5 @@
-import { createApp } from './http.mjs'
-import { loadConfig, hasRealKey } from './config.mjs'
+import { createApp } from './http.ts'
+import { loadConfig, hasRealKey } from './config.ts'
 
 const config = loadConfig()
 const { server } = createApp({ config })

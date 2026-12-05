@@ -6,22 +6,15 @@ Zimmer turns a plain-English request into an animated, embeddable market chart. 
 and GeckoTerminal (Solana) data through CoinGecko's MCP server, explains what the numbers mean in
 one computed-first sentence, and lets you export the result as GIF/MP4 or drop it into any page.
 
-![Zimmer landing](docs/screenshots/landing.png)
-
-## Screenshots
-
-| Chat + live chart | Pricing |
-| --- | --- |
-| ![Chat](docs/screenshots/chat.png) | ![Pricing](docs/screenshots/pricing.png) |
-
 ## What's here
 
-- **App / frontend** (`app/`) — landing, chat, pricing. Vite + React 18 + Tailwind v4 +
+- **App / frontend** (`app/`) — TypeScript + React 18 + Vite + Tailwind v4 +
   Framer Motion + Iconoir. Light-only design.
-- **Server / backend** (`server/`) — dependency-free Node ESM implementing the shared pipeline
-  behind two front doors: the website chat API and a hosted MCP server.
-- **Tests** (`tests/`) — `node --test` suite covering every Section A checklist item in `SPEC.md`
-  with mocked CoinGecko/GeckoTerminal data.
+- **Server / backend** (`server/`) — TypeScript, dependency-free Node ESM implementing the shared
+  pipeline behind two front doors: the website chat API and a hosted MCP server. Runs directly via
+  Node's native type stripping (`node server/index.ts`); `npm run typecheck` checks it with `tsc`.
+- **Tests** (`tests/`) — TypeScript `node --test` suite covering every Section A checklist item in
+  `SPEC.md` with mocked CoinGecko/GeckoTerminal data.
 
 ## Run
 
@@ -63,8 +56,8 @@ server automatically.
                      (general market + GeckoTerminal on-chain)
 ```
 
-- One canonical tool schema: `server/mcp/tools.mjs`.
-- One chart param schema: `server/mcp/chart-schema.mjs`.
+- One canonical tool schema: `server/mcp/tools.ts`.
+- One chart param schema: `server/mcp/chart-schema.ts`.
 - Intent gate over the cached MCP tool list; anything outside market data is declined in-chat.
 - Auto-insight is computed in code (delta, extreme, z-score); the LLM only phrases those numbers.
 - Attribution is chosen from the actual data source — exactly one line, never both.
@@ -76,11 +69,11 @@ server automatically.
   (`COINGECKO_MCP_URL`, authenticated with the Analyst key). Tools are discovered once at boot
   (`tools/list`) and cached; every request is a structured `tools/call` — the LLM never builds a
   query string.
-- `server/mcp/client.mjs` is the only network edge to CoinGecko. `server/pipeline/pipeline.mjs`
+- `server/mcp/client.ts` is the only network edge to CoinGecko. `server/pipeline/pipeline.ts`
   maps a validated chart request to a data tool, then renders the result.
 - Data drives the product: prices, market caps, DEX volume, pool OHLCV and trending Solana pools.
 - Every chart/export/embed carries the required attribution line from
-  `server/pipeline/attribution.mjs` (`Zimmer · Powered by CoinGecko API`, or
+  `server/pipeline/attribution.ts` (`Zimmer · Powered by CoinGecko API`, or
   `Zimmer · Powered by GeckoTerminal` for on-chain charts).
 - With no key configured, a clearly-labelled demo source produces deterministic series so judges
   can run the app without credentials.
@@ -99,6 +92,15 @@ server automatically.
 
 Copy `.env.example` to `.env` and fill locally. Only placeholders are committed.
 
+## Security
+
+- `npm audit` is clean (0 vulnerabilities). Vite is pinned to `6.4.6` and `esbuild` to `0.25.12`
+  via `overrides` to stay on patched versions.
+- `.npmrc` sets `ignore-scripts=true`, so dependency lifecycle scripts never run automatically
+  (esbuild ships a prebuilt platform binary, so no install script is needed). `save-exact=true`
+  keeps versions pinned.
+- No SQL, no `<script>` embeds, and no real keys are committed.
+
 | Variable | Purpose |
 | --- | --- |
 | `COINGECKO_API_KEY` | CoinGecko Analyst-plan key for the MCP server |
@@ -106,9 +108,3 @@ Copy `.env.example` to `.env` and fill locally. Only placeholders are committed.
 | `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Intent gate + caption phrasing |
 | `SOLANA_RPC_URL` / `SOLANA_TREASURY_ADDRESS` | Payment verification |
 | `PORT` / `PUBLIC_BASE_URL` | Server port and the base URL used in embed snippets |
-
-## Notes / next steps
-
-- `context.md` records current state, decisions and remaining gaps.
-- Live eligibility checks against a real CoinGecko key (Section C) are manual.
-- See `SPEC.md`, `build_prompt_frontend.md` and `build_prompt_backend.md` for the full brief.

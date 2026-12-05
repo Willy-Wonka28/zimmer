@@ -41,7 +41,7 @@ export function createLlm({ apiKey, model, fetchImpl = fetch, baseUrl = 'https:/
       }),
     })
     if (!res.ok) throw new Error(`OpenRouter HTTP ${res.status}`)
-    const data = await res.json()
+    const data: any = await res.json()
     const content = data?.choices?.[0]?.message?.content
     if (typeof content !== 'string') throw new Error('OpenRouter returned no content')
     return content.trim()

@@ -2,7 +2,7 @@
  * Embed snippet. `<iframe>` only — there is no script-tag embed path in this
  * codebase and none may be added (SPEC don'ts).
  */
-import { pickAttribution } from '../pipeline/attribution.mjs'
+import { pickAttribution } from '../pipeline/attribution.ts'
 
 const DEFAULT_BASE = 'https://zimmer.chat'
 
@@ -10,7 +10,10 @@ const DEFAULT_BASE = 'https://zimmer.chat'
  * @param {string} chartId
  * @param {{ base?: string, width?: number, height?: number, source?: string }} [opts]
  */
-export function buildEmbedSnippet(chartId, opts = {}) {
+export function buildEmbedSnippet(
+  chartId: string,
+  opts: { base?: string; width?: number; height?: number; source?: string } = {},
+) {
   if (typeof chartId !== 'string' || chartId.trim() === '') {
     throw new Error('chartId is required')
   }
@@ -34,7 +37,7 @@ export function buildEmbedSnippet(chartId, opts = {}) {
 }
 
 /** Assert a snippet is iframe-only. Throws if a script embed is present. */
-export function assertIframeOnly(snippet) {
+export function assertIframeOnly(snippet: string) {
   if (typeof snippet !== 'string' || !/<iframe\b/i.test(snippet)) {
     throw new Error('embed must be an <iframe>')
   }

@@ -7,7 +7,7 @@
  * interface; the artifact contract (non-empty Buffer, MP4 magic) is unchanged.
  */
 
-export function renderMp4(chart = {}) {
+export function renderMp4(chart: { values?: number[] } = {}) {
   const frames = Array.isArray(chart.values) ? chart.values.length : 7
   const ftyp = box(
     'ftyp',

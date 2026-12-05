@@ -7,12 +7,12 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { createPipeline } from './pipeline/pipeline.mjs'
-import { createAccountStore } from './pipeline/quota.mjs'
-import { createMcpServer } from './mcp/server.mjs'
-import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.mjs'
-import { createLlm } from './llm/openrouter.mjs'
-import { loadConfig, hasRealKey } from './config.mjs'
+import { createPipeline } from './pipeline/pipeline.ts'
+import { createAccountStore } from './pipeline/quota.ts'
+import { createMcpServer } from './mcp/server.ts'
+import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
+import { createLlm } from './llm/openrouter.ts'
+import { loadConfig, hasRealKey } from './config.ts'
 
 const DIST = fileURLToPath(new URL('../app/dist/', import.meta.url))
 const MIME = {
@@ -30,7 +30,7 @@ const MIME = {
 /**
  * @param {{ config?: ReturnType<typeof loadConfig>, pipeline?: any, llm?: any, mcpClient?: any }} [opts]
  */
-export function createApp(opts = {}) {
+export function createApp(opts: any = {}) {
   const config = opts.config ?? loadConfig()
   const llm = opts.llm ?? createLlm({ apiKey: hasRealKey(config.openrouterApiKey) ? config.openrouterApiKey : '', model: config.openrouterModel })
   const mcpClient =
@@ -134,7 +134,7 @@ export function createApp(opts = {}) {
   return { server, pipeline, mcp, mcpClient, llm, artifacts, config }
 }
 
-async function handleMcp(mcp, rpc, wallet) {
+async function handleMcp(mcp: any, rpc: any, wallet: string) {
   const id = rpc.id ?? null
   try {
     if (rpc.method === 'initialize') {
@@ -203,7 +203,7 @@ async function serveStatic(pathname, res) {
   }
 }
 
-function readJson(req) {
+function readJson(req): Promise<any> {
   return new Promise((resolve, reject) => {
     let data = ''
     req.on('data', (c) => {

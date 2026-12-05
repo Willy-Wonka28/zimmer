@@ -5,13 +5,14 @@
   "type": "module",
   "description": "Zimmer — chat-driven, animated, embeddable crypto charts backed by CoinGecko MCP and GeckoTerminal.",
   "scripts": {
-    "test": "node --test tests/",
-    "test:watch": "node --test --watch tests/",
-    "dev": "concurrently -n server,app -c blue,green \"node --watch server/index.mjs\" \"vite app\"",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "test:watch": "node --test --watch \"tests/**/*.test.ts\"",
+    "dev": "concurrently -n server,app -c blue,green \"node --watch server/index.ts\" \"vite app\"",
     "dev:app": "vite app",
-    "dev:server": "node --watch server/index.mjs",
-    "server": "node server/index.mjs",
-    "build": "tsc -p app/tsconfig.json --noEmit && vite build app",
+    "dev:server": "node --watch server/index.ts",
+    "server": "node server/index.ts",
+    "typecheck": "tsc -p app/tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "build": "npm run typecheck && vite build app",
     "preview": "vite preview app"
   },
   "dependencies": {
@@ -22,13 +23,17 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.1",
+    "@types/node": "26.6.11",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
-    "@vitejs/plugin-react": "4.3.4",
+    "@vitejs/plugin-react": "4.7.0",
     "concurrently": "9.1.2",
     "tailwindcss": "4.3.1",
     "typescript": "5.9.3",
-    "vite": "6.0.7"
+    "vite": "6.4.6"
+  },
+  "overrides": {
+    "esbuild": "0.25.12"
   },
   "engines": {
     "node": ">=22"

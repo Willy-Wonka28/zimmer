@@ -74,7 +74,7 @@ export function decideQuota({ generationsUsed, freeLimit = FREE_LIMIT, hasUserKe
 }
 
 /** In-memory account store (one shared store for website + MCP front doors). */
-export function createAccountStore(initial = {}) {
+export function createAccountStore(initial: Record<string, any> = {}) {
   const accounts = new Map(Object.entries(initial))
   return {
     get(wallet) {

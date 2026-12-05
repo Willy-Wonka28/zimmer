@@ -5,14 +5,14 @@
  * get the rendered chart + export/embed/attribution; MCP callers get only the
  * finished artifact reference.
  */
-import { classifyIntent } from './intent.mjs'
-import { computeInsight, buildInsightPrompt, CAPTION_TEMPLATE } from './insight.mjs'
-import { pickAttribution } from './attribution.mjs'
-import { decideQuota, createAccountStore, FREE_LIMIT } from './quota.mjs'
-import { validateChartRequest } from '../mcp/chart-schema.mjs'
-import { renderGif } from '../export/gif.mjs'
-import { renderMp4 } from '../export/mp4.mjs'
-import { buildEmbedSnippet } from '../export/snippet.mjs'
+import { classifyIntent } from './intent.ts'
+import { computeInsight, buildInsightPrompt, CAPTION_TEMPLATE } from './insight.ts'
+import { pickAttribution } from './attribution.ts'
+import { decideQuota, createAccountStore, FREE_LIMIT } from './quota.ts'
+import { validateChartRequest } from '../mcp/chart-schema.ts'
+import { renderGif } from '../export/gif.ts'
+import { renderMp4 } from '../export/mp4.ts'
+import { buildEmbedSnippet } from '../export/snippet.ts'
 
 /** Two of the four chart types genuinely query Solana GeckoTerminal endpoints. */
 const ONCHAIN_TYPES = new Set(['candlestick', 'bubble'])
