@@ -1,9 +1,0 @@
-Section A complete — verified by the stub test suite (`node --test tests/` → 63 pass / 0 fail).
-
-Every section A checklist item in SPEC.md has a corresponding test:
-intent gate, no raw query strings, chart param schemas, compute-first insight,
-attribution, quota branching, MCP/web schema parity, GIF+MP4 export, iframe-only
-embed, and no committed real API keys.
-
-Section B (manual UI/UX review) and section C (live eligibility with the real
-CoinGecko key) remain human work, as specified.
