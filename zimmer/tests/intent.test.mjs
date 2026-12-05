@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyIntent, heuristicClassifier } from '../src/server/pipeline/intent.mjs'
+import { classifyIntent, heuristicClassifier } from '../server/pipeline/intent.mjs'
 
 const ANSWERABLE = [
   'SOL price over the last 30 days',
@@ -20,18 +20,18 @@ const NOT_ANSWERABLE = [
   'Tell me a joke',
 ]
 
-test('answerable prompts route to the answer branch', () => {
+test('answerable prompts route to the answer branch', async () => {
   for (const prompt of ANSWERABLE) {
-    const r = classifyIntent(prompt)
+    const r = await classifyIntent(prompt)
     assert.equal(r.answerable, true, `expected answerable: ${prompt}`)
     assert.equal(r.branch, 'answer', prompt)
     assert.ok(r.tool, `expected a tool for: ${prompt}`)
   }
 })
 
-test('out-of-scope prompts route to the decline branch', () => {
+test('out-of-scope prompts route to the decline branch', async () => {
   for (const prompt of NOT_ANSWERABLE) {
-    const r = classifyIntent(prompt)
+    const r = await classifyIntent(prompt)
     assert.equal(r.answerable, false, `expected not answerable: ${prompt}`)
     assert.equal(r.branch, 'decline', prompt)
     assert.equal(r.tool, null, prompt)
@@ -39,9 +39,9 @@ test('out-of-scope prompts route to the decline branch', () => {
   }
 })
 
-test('gate rejects an LLM-chosen tool that is not in the MCP tool list', () => {
+test('gate rejects an LLM-chosen tool that is not in the MCP tool list', async () => {
   const llm = () => ({ answerable: true, tool: 'drop_database', reason: 'bogus' })
-  const r = classifyIntent('SOL price', { classify: llm })
+  const r = await classifyIntent('SOL price', { classify: llm })
   assert.equal(r.answerable, false)
   assert.equal(r.branch, 'decline')
 })

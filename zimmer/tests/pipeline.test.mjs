@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createPipeline } from '../src/server/pipeline/pipeline.mjs'
-import { createAccountStore } from '../src/server/pipeline/quota.mjs'
-import { heuristicClassifier } from '../src/server/pipeline/intent.mjs'
-import { createMcpServer } from '../src/server/mcp/server.mjs'
+import { createPipeline } from '../server/pipeline/pipeline.mjs'
+import { createAccountStore } from '../server/pipeline/quota.mjs'
+import { heuristicClassifier } from '../server/pipeline/intent.mjs'
+import { createMcpServer } from '../server/mcp/server.mjs'
 
 const SERIES = [100, 104, 99, 130, 128, 145]
 
@@ -32,7 +32,8 @@ test('website front door returns chart + exports + embed + attribution', async (
 
   assert.equal(r.ok, true)
   assert.equal(r.kind, 'chart')
-  assert.ok(r.chart.values.length > 1)
+  assert.ok(r.chart.series[0].values.length > 1)
+  assert.ok(r.chart.xLabels.length > 1)
   assert.equal(r.attribution.source, 'coingecko')
   assert.equal(r.attribution.text, 'Zimmer . Powered by CoinGecko API')
   assert.equal(r.export.gif.toString('ascii', 0, 6), 'GIF89a')
@@ -114,7 +115,7 @@ test('MCP front door returns only the artifact reference', async () => {
   assert.equal(res.isError, false)
   const artifact = JSON.parse(res.content[0].text)
   assert.ok(artifact.id)
-  assert.equal(artifact.artifact.endsWith('.gif'), true)
+  assert.match(artifact.artifact, /format=gif$/)
   assert.equal(artifact.chart, undefined)
-  assert.equal(artifact.embed, undefined)
+  assert.equal(artifact.export, undefined)
 })

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
-const SKIP = new Set(['node_modules', '.git', 'dist', 'src/frontend'])
+const SKIP = new Set(['node_modules', '.git', 'dist', 'app', 'app/dist'])
 
 function walk(dir, base = ROOT) {
   const out = []
@@ -23,16 +23,17 @@ test('.env.example exists and contains placeholders only', () => {
   const p = join(ROOT, '.env.example')
   assert.equal(existsSync(p), true)
   const text = readFileSync(p, 'utf8')
-  const values = text
+  const entries = text
     .split(/\r?\n/)
     .filter((l) => l && !l.trim().startsWith('#') && l.includes('='))
-    .map((l) => l.slice(l.indexOf('=') + 1).trim())
+    .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
 
-  assert.ok(values.length > 0)
-  for (const v of values) {
-    const placeholder = /^your_|_here$|^https?:\/\/|^your-/.test(v)
-    assert.ok(placeholder, `non-placeholder secret in .env.example: ${v}`)
-    assert.ok(v.length < 80, `suspiciously long secret in .env.example: ${v}`)
+  assert.ok(entries.length > 0)
+  for (const [key, value] of entries) {
+    if (!/KEY|SECRET|TOKEN|TREASURY/i.test(key)) continue
+    const placeholder = /^your_.*_here$/.test(value)
+    assert.ok(placeholder, `non-placeholder secret in .env.example: ${key}=${value}`)
+    assert.ok(value.length < 80, `suspiciously long secret in .env.example: ${key}`)
   }
 })
 

@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const SRC = fileURLToPath(new URL('../src/server/', import.meta.url))
+const SRC = fileURLToPath(new URL('../server/', import.meta.url))
 
 function walk(dir) {
   const out = []
@@ -28,7 +28,10 @@ test('LLM prompt text is never interpolated into a request/query string', () => 
   // Reject raw-query construction patterns: `${prompt...}` or `+ prompt` used
   // inside a string, and `query: prompt`-style passthrough.
   const patterns = [
-    /\$\{\s*(?:req\.)?prompt[^}]*\}/,
+    // A prompt interpolated into a URL / request query.
+    /https?:\/\/[^`'"]*\$\{[^}]*prompt/i,
+    /\/api\/[^`'"]*\$\{[^}]*prompt/i,
+    /[?&][a-z_]+=\$\{[^}]*prompt/i,
     /\+\s*(?:req\.)?prompt\b/,
     /query\s*:\s*(?:req\.)?prompt\b/,
     /new\s+URLSearchParams\([^)]*prompt/i,

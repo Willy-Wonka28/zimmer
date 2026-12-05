@@ -14,7 +14,8 @@ import { renderGif } from '../export/gif.mjs'
 import { renderMp4 } from '../export/mp4.mjs'
 import { buildEmbedSnippet } from '../export/snippet.mjs'
 
-const ONCHAIN_TYPES = new Set(['candlestick'])
+/** Two of the four chart types genuinely query Solana GeckoTerminal endpoints. */
+const ONCHAIN_TYPES = new Set(['candlestick', 'bubble'])
 
 /**
  * @param {{
@@ -23,6 +24,7 @@ const ONCHAIN_TYPES = new Set(['candlestick'])
  *   store?: ReturnType<typeof createAccountStore>,
  *   verifyPayment?: (wallet:string) => Promise<boolean>|boolean,
  *   freeLimit?: number,
+ *   publicBaseUrl?: string,
  * }} deps
  */
 export function createPipeline(deps) {
@@ -41,7 +43,7 @@ export function createPipeline(deps) {
       const generation = account.generationsUsed
 
       // 2. Intent gate (using the cached CoinGecko MCP tool list).
-      const intent = classifyIntent(req.prompt, { classify: deps.llm?.classify })
+      const intent = await classifyIntent(req.prompt, { classify: deps.llm?.classify })
       if (!intent.answerable) {
         // 3b. Decline is a normal chat message, never an error state.
         return {
@@ -56,8 +58,7 @@ export function createPipeline(deps) {
 
       // Quota / two-path limit flow.
       const paymentVerified =
-        req.paymentVerified ??
-        (deps.verifyPayment ? await deps.verifyPayment(req.wallet) : false)
+        req.paymentVerified ?? (deps.verifyPayment ? await deps.verifyPayment(req.wallet) : false)
       const quota = decideQuota({
         generationsUsed: generation,
         freeLimit,
@@ -65,7 +66,7 @@ export function createPipeline(deps) {
         paymentVerified,
       })
       if (!quota.allowed) {
-        return { ok: false, kind: 'limit', quota, intent }
+        return { ok: false, kind: 'limit', quota, intent, remaining: 0 }
       }
 
       // 3a. Resolve parameters and validate (structured, never a query string).
@@ -78,7 +79,8 @@ export function createPipeline(deps) {
 
       // 4. Fetch data through CoinGecko MCP. Source flag comes from the tool.
       const source = ONCHAIN_TYPES.has(chartType) ? 'geckoterminal' : 'coingecko'
-      const data = await deps.mcpClient.call(toolForChart(chartType), params)
+      const tool = toolForChart(chartType)
+      const data = await deps.mcpClient.call(tool, params)
       const series = extractSeries(data)
       const insight = computeInsight(series)
 
@@ -92,11 +94,11 @@ export function createPipeline(deps) {
       // Attribution baked into the render step from the actual source.
       const attribution = pickAttribution(source)
       const chart = buildChart({ chartType, params, series, source, title: req.title })
-      const id = chartId(chartType, params)
+      const id = chart.id
 
       const gif = renderGif({ values: series })
       const mp4 = renderMp4({ values: series })
-      const embed = buildEmbedSnippet(id, { source })
+      const embed = buildEmbedSnippet(id, { source, base: deps.publicBaseUrl })
 
       store.increment(req.wallet)
       const remaining = Math.max(0, freeLimit - store.get(req.wallet).generationsUsed)
@@ -104,7 +106,9 @@ export function createPipeline(deps) {
       const artifactRef = {
         id,
         chartType,
-        artifact: `/a/${id}.gif`,
+        params,
+        artifact: `/api/charts/${id}/export?format=gif`,
+        embed,
         attribution,
         caption,
         insight,
@@ -119,7 +123,10 @@ export function createPipeline(deps) {
       return {
         ok: true,
         kind: 'chart',
+        text: caption,
         chart,
+        chartType,
+        params,
         caption,
         attribution,
         export: { gif, mp4 },
@@ -128,6 +135,8 @@ export function createPipeline(deps) {
         quota,
         remaining,
         intent,
+        dataSource: source,
+        dataTool: tool,
       }
     },
   }
@@ -138,7 +147,7 @@ function toolForChart(chartType) {
     case 'candlestick':
       return 'get_pool_ohlcv'
     case 'bubble':
-      return 'get_coins_markets'
+      return 'get_trending_pools'
     case 'line':
       return 'get_global_market_data'
     case 'bar_race':
@@ -152,7 +161,11 @@ function extractSeries(data) {
   if (!Array.isArray(s) || s.length < 2) {
     throw new Error('MCP data did not contain a usable series')
   }
-  return s.map((v) => (typeof v === 'number' ? v : Number(v?.value ?? v?.[1] ?? v))).filter(Number.isFinite)
+  const out = s
+    .map((v) => (typeof v === 'number' ? v : Number(v?.value ?? v?.[1] ?? v)))
+    .filter(Number.isFinite)
+  if (out.length < 2) throw new Error('MCP data did not contain a usable series')
+  return out
 }
 
 function chartTypeForPrompt(prompt) {
@@ -167,7 +180,7 @@ function paramsForPrompt(prompt, chartType) {
   const p = String(prompt ?? '').toLowerCase()
   const days = /7|week/.test(p) ? 7 : /90|quarter/.test(p) ? 90 : /year|365/.test(p) ? 365 : 30
   if (chartType === 'candlestick') {
-    return { poolAddress: 'stub-solana-pool', timeframe: '1h', limit: 48 }
+    return { poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', timeframe: '1h', limit: 48 }
   }
   if (chartType === 'bubble') {
     return { coins: ['solana', 'bonk', 'dogwifcoin'], window: '7d' }
@@ -179,15 +192,62 @@ function paramsForPrompt(prompt, chartType) {
 }
 
 function buildChart({ chartType, params, series, source, title }) {
+  const n = series.length
   const kind =
-    chartType === 'candlestick' ? 'candlestick' : chartType === 'bar_race' ? 'bar' : chartType === 'bubble' ? 'bubble' : 'line'
+    chartType === 'candlestick'
+      ? 'candlestick'
+      : chartType === 'bar_race'
+        ? 'bar'
+        : chartType === 'bubble'
+          ? 'bubble'
+          : 'line'
+  const unit =
+    chartType === 'bar_race' || chartType === 'bubble'
+      ? 'usdCompact'
+      : chartType === 'line' && params.metric === 'solana_dex_volume'
+        ? 'usdCompact'
+        : 'usd'
   return {
     id: chartId(chartType, params),
     title: title ?? defaultTitle(chartType, params),
     kind,
-    source,
-    values: series,
+    unit,
+    source: source === 'geckoterminal' ? 'GeckoTerminal · Solana' : 'CoinGecko · USD',
+    sourceKind: source,
+    xLabels: labelsFor(chartType, n),
+    series: [
+      {
+        label: seriesLabel(chartType, params),
+        color: source === 'geckoterminal' ? 'teal' : 'violet',
+        values: series,
+      },
+    ],
   }
+}
+
+function seriesLabel(chartType, params) {
+  switch (chartType) {
+    case 'candlestick':
+      return 'Close'
+    case 'bubble':
+      return 'Market cap'
+    case 'bar_race':
+      return 'Market cap'
+    default:
+      return params.metric === 'solana_dex_volume' ? 'DEX volume' : 'Market cap'
+  }
+}
+
+function labelsFor(chartType, n) {
+  if (chartType === 'candlestick') {
+    return Array.from({ length: n }, (_, i) => `${String(i % 24).padStart(2, '0')}:00`)
+  }
+  const end = new Date()
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(end)
+    d.setDate(end.getDate() - (n - 1 - i))
+    return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
+  })
 }
 
 function chartId(chartType, params) {
@@ -200,11 +260,11 @@ function chartId(chartType, params) {
 function defaultTitle(chartType, params) {
   switch (chartType) {
     case 'candlestick':
-      return `Pool OHLCV · ${params.timeframe}`
+      return `SOL/USDC pool OHLCV · ${params.timeframe}`
     case 'bar_race':
       return `Solana memecoin market cap · ${params.days}d`
     case 'bubble':
-      return 'Solana coins · 7d'
+      return 'Solana movers · 7d'
     default:
       return `Solana ${params.metric === 'solana_dex_volume' ? 'DEX volume' : 'market cap'} · ${params.days}d`
   }

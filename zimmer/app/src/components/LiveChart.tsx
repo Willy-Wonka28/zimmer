@@ -20,9 +20,10 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null)
 
   const n = chart.xLabels.length
+  const band = chart.kind === 'bar' || chart.kind === 'bubble' || chart.kind === 'candlestick'
   const { min, max, ticks } = useMemo(() => scale(chart), [chart])
   const y = (v: number) => H - ((v - min) / (max - min)) * H
-  const x = (i: number) => (chart.kind === 'bar' ? ((i + 0.5) / n) * W : (i / Math.max(n - 1, 1)) * W)
+  const x = (i: number) => (band ? ((i + 0.5) / n) * W : (i / Math.max(n - 1, 1)) * W)
 
   const primary = chart.series[0]
   const last = primary.values[n - 1]
@@ -35,7 +36,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
     const r = boxRef.current?.getBoundingClientRect()
     if (!r) return
     const t = (e.clientX - r.left) / r.width
-    const i = chart.kind === 'bar' ? Math.floor(t * n) : Math.round(t * (n - 1))
+    const i = band ? Math.floor(t * n) : Math.round(t * (n - 1))
     setHover(Math.max(0, Math.min(n - 1, i)))
   }
 
@@ -107,7 +108,58 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
                   )
                 })}
 
-              {chart.kind !== 'bar' &&
+              {chart.kind === 'bubble' &&
+                primary.values.map((v, i) => {
+                  const maxV = Math.max(...primary.values, 1)
+                  const r = 5 + Math.sqrt(Math.max(v, 0) / maxV) * 24
+                  return (
+                    <motion.circle
+                      key={i}
+                      cx={x(i)}
+                      cy={y(v)}
+                      r={r}
+                      fill={colorVar(primary.color)}
+                      fillOpacity={hover === null || hover === i ? 0.75 : 0.3}
+                      stroke={colorVar(primary.color)}
+                      strokeWidth={1.5}
+                      initial={{ scale: reduce ? 1 : 0, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: reduce ? 0 : 0.5, delay: reduce ? 0 : Math.min(i * 0.03, 0.5), ease: EASE }}
+                      style={{ transformOrigin: `${x(i)}px ${y(v)}px`, transformBox: 'view-box' }}
+                    />
+                  )
+                })}
+
+              {chart.kind === 'candlestick' &&
+                primary.values.map((close, i) => {
+                  const open = i === 0 ? close * 0.995 : primary.values[i - 1]
+                  const high = Math.max(open, close) * 1.012
+                  const low = Math.min(open, close) * 0.988
+                  const cw = (W / n) * 0.52
+                  const upCandle = close >= open
+                  const color = upCandle ? 'var(--teal)' : 'var(--down)'
+                  const bodyTop = y(Math.max(open, close))
+                  const bodyH = Math.max(1.5, Math.abs(y(open) - y(close)))
+                  return (
+                    <g key={i} opacity={hover === null || hover === i ? 1 : 0.5}>
+                      <line x1={x(i)} x2={x(i)} y1={y(high)} y2={y(low)} stroke={color} strokeWidth={1.2} />
+                      <motion.rect
+                        x={x(i) - cw / 2}
+                        y={bodyTop}
+                        width={cw}
+                        height={bodyH}
+                        rx={1}
+                        fill={color}
+                        initial={{ scaleY: reduce ? 1 : 0 }}
+                        animate={{ scaleY: 1 }}
+                        transition={{ duration: reduce ? 0 : 0.4, delay: reduce ? 0 : Math.min(i * 0.02, 0.4), ease: EASE }}
+                        style={{ transformOrigin: `${x(i)}px ${bodyTop + bodyH}px`, transformBox: 'view-box' }}
+                      />
+                    </g>
+                  )
+                })}
+
+              {(chart.kind === 'line' || chart.kind === 'area') &&
                 chart.series.map((s, si) => {
                   const d = s.values.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(' ')
                   return (
@@ -138,13 +190,13 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
                 })}
             </g>
 
-            {hover !== null && chart.kind !== 'bar' && (
+            {hover !== null && (chart.kind === 'line' || chart.kind === 'area') && (
               <line x1={x(hover)} x2={x(hover)} y1={0} y2={H} stroke="var(--line-strong)" vectorEffect="non-scaling-stroke" />
             )}
           </svg>
 
           {hover !== null &&
-            chart.kind !== 'bar' &&
+            (chart.kind === 'line' || chart.kind === 'area') &&
             chart.series.map((s) => (
               <span
                 key={s.label}
@@ -196,12 +248,22 @@ function colorVar(c: SeriesColor) {
 }
 
 function scale(chart: ChartSpec) {
-  const all = chart.series.flatMap((s) => s.values)
+  let all = chart.series.flatMap((s) => s.values)
+  if (chart.kind === 'candlestick') {
+    const withWicks: number[] = []
+    const vals = chart.series[0].values
+    for (let i = 0; i < vals.length; i++) {
+      const open = i === 0 ? vals[i] * 0.995 : vals[i - 1]
+      const close = vals[i]
+      withWicks.push(Math.max(open, close) * 1.012, Math.min(open, close) * 0.988)
+    }
+    all = [...all, ...withWicks]
+  }
   let lo = Math.min(...all)
   let hi = Math.max(...all)
-  if (chart.kind === 'bar') lo = 0
+  const floorAtZero = chart.kind === 'bar' || chart.kind === 'bubble'
   const pad = (hi - lo) * 0.12 || 1
-  lo = chart.kind === 'bar' ? 0 : lo - pad
+  lo = floorAtZero ? 0 : lo - pad
   hi = hi + pad
   const step = niceStep((hi - lo) / 4)
   const ticks: number[] = []

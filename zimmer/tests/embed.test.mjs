@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildEmbedSnippet, assertIframeOnly } from '../src/server/export/snippet.mjs'
+import { buildEmbedSnippet, assertIframeOnly } from '../server/export/snippet.mjs'
 
-const SRC = fileURLToPath(new URL('../src/server/', import.meta.url))
+const SRC = fileURLToPath(new URL('../server/', import.meta.url))
 
 function walk(dir) {
   const out = []

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { computeInsight, buildInsightPrompt, CAPTION_TEMPLATE } from '../src/server/pipeline/insight.mjs'
+import { computeInsight, buildInsightPrompt, CAPTION_TEMPLATE } from '../server/pipeline/insight.mjs'
 
 const SERIES = [100, 104, 99, 130, 128, 145]
 

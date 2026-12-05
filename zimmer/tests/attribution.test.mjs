@@ -4,7 +4,7 @@ import {
   pickAttribution,
   attributionFooter,
   assertSingleAttribution,
-} from '../src/server/pipeline/attribution.mjs'
+} from '../server/pipeline/attribution.mjs'
 
 test('CoinGecko source picks CoinGecko attribution only', () => {
   const a = pickAttribution('coingecko')

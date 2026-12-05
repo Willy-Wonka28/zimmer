@@ -1,0 +1,248 @@
+/**
+ * HTTP front door: website chat API + export + embed + MCP JSON-RPC endpoint.
+ * Dependency-free (Node http). All business logic stays in the shared pipeline.
+ */
+import { createServer } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { createPipeline } from './pipeline/pipeline.mjs'
+import { createAccountStore } from './pipeline/quota.mjs'
+import { createMcpServer } from './mcp/server.mjs'
+import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.mjs'
+import { createLlm } from './llm/openrouter.mjs'
+import { loadConfig, hasRealKey } from './config.mjs'
+
+const DIST = fileURLToPath(new URL('../app/dist/', import.meta.url))
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+}
+
+/**
+ * @param {{ config?: ReturnType<typeof loadConfig>, pipeline?: any, llm?: any, mcpClient?: any }} [opts]
+ */
+export function createApp(opts = {}) {
+  const config = opts.config ?? loadConfig()
+  const llm = opts.llm ?? createLlm({ apiKey: hasRealKey(config.openrouterApiKey) ? config.openrouterApiKey : '', model: config.openrouterModel })
+  const mcpClient =
+    opts.mcpClient ??
+    (hasRealKey(config.coingeckoApiKey)
+      ? createCoinGeckoMcpClient({ url: config.coingeckoMcpUrl, apiKey: config.coingeckoApiKey })
+      : createDemoMcpClient())
+  const pipeline =
+    opts.pipeline ??
+    createPipeline({ mcpClient, llm, store: createAccountStore(), publicBaseUrl: config.publicBaseUrl })
+  const mcp = createMcpServer(pipeline)
+
+  /** Finished artifacts, keyed by chart id (in-memory for the demo). */
+  const artifacts = new Map()
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+    try {
+      if (req.method === 'OPTIONS') return cors(res, 204)
+
+      if (url.pathname === '/api/health') {
+        return json(res, 200, {
+          ok: true,
+          dataMode: mcpClient.model ?? 'unknown',
+          llm: llm.enabled ? 'openrouter' : 'heuristic',
+          coingeckoKey: hasRealKey(config.coingeckoApiKey),
+        })
+      }
+
+      if (url.pathname === '/api/chat' && req.method === 'POST') {
+        const body = await readJson(req)
+        const prompt = String(body.prompt ?? '').trim()
+        if (!prompt) return json(res, 400, { ok: false, kind: 'invalid', errors: ['prompt is required'] })
+
+        const result = await pipeline.run({
+          prompt,
+          wallet: String(body.wallet || 'guest-wallet'),
+          hasUserKey: Boolean(body.hasUserKey),
+          paymentVerified: Boolean(body.paymentVerified),
+          chartType: body.chartType,
+          params: body.params,
+          surface: 'web',
+        })
+
+        if (result.ok && result.kind === 'chart') {
+          const { export: media, ...rest } = result
+          artifacts.set(result.chart.id, { chart: result.chart, attribution: result.attribution, ...media })
+          return json(res, 200, {
+            ...rest,
+            exports: {
+              gif: `/api/charts/${result.chart.id}/export?format=gif`,
+              mp4: `/api/charts/${result.chart.id}/export?format=mp4`,
+            },
+          })
+        }
+
+        const { export: _omit, ...safe } = result
+        return json(res, result.kind === 'invalid' ? 400 : 200, safe)
+      }
+
+      const exportMatch = url.pathname.match(/^\/api\/charts\/([^/]+)\/export$/)
+      if (exportMatch && req.method === 'GET') {
+        const artifact = artifacts.get(decodeURIComponent(exportMatch[1]))
+        if (!artifact) return json(res, 404, { ok: false, error: 'chart not found' })
+        const format = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'gif'
+        const buf = format === 'mp4' ? artifact.mp4 : artifact.gif
+        res.writeHead(200, {
+          'content-type': format === 'mp4' ? 'video/mp4' : 'image/gif',
+          'content-disposition': `inline; filename="${artifact.chart.id}.${format}"`,
+          'cache-control': 'public, max-age=300',
+          ...corsHeaders(),
+        })
+        return res.end(buf)
+      }
+
+      const embedMatch = url.pathname.match(/^\/e\/([^/]+)$/)
+      if (embedMatch && req.method === 'GET') {
+        const artifact = artifacts.get(decodeURIComponent(embedMatch[1]))
+        if (!artifact) return html(res, 404, '<h1>Chart not found</h1>')
+        return html(res, 200, embedHtml(artifact, config))
+      }
+
+      if (url.pathname === '/mcp' && req.method === 'POST') {
+        const rpc = await readJson(req)
+        const wallet = String(req.headers['x-zimmer-wallet'] || rpc.params?.wallet || 'mcp-guest')
+        const result = await handleMcp(mcp, rpc, wallet)
+        return json(res, 200, result)
+      }
+
+      if (url.pathname.startsWith('/api/')) {
+        return json(res, 404, { ok: false, error: 'not found' })
+      }
+
+      // Production static app (app/dist). SPA fallback to index.html.
+      return serveStatic(url.pathname, res)
+    } catch (err) {
+      return json(res, 500, { ok: false, error: err?.message ?? 'internal error' })
+    }
+  })
+
+  return { server, pipeline, mcp, mcpClient, llm, artifacts, config }
+}
+
+async function handleMcp(mcp, rpc, wallet) {
+  const id = rpc.id ?? null
+  try {
+    if (rpc.method === 'initialize') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: '2024-11-05',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'zimmer', version: '0.1.0' },
+        },
+      }
+    }
+    if (rpc.method === 'tools/list') {
+      return { jsonrpc: '2.0', id, result: mcp.listTools() }
+    }
+    if (rpc.method === 'tools/call') {
+      const { name, arguments: args } = rpc.params ?? {}
+      const result = await mcp.callTool(name, args, {
+        wallet,
+        hasUserKey: Boolean(args?.hasUserKey),
+        paymentVerified: Boolean(args?.paymentVerified),
+      })
+      return { jsonrpc: '2.0', id, result }
+    }
+    return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown method ${rpc.method}` } }
+  } catch (err) {
+    return { jsonrpc: '2.0', id, error: { code: -32000, message: err?.message ?? 'error' } }
+  }
+}
+
+function embedHtml(artifact, config) {
+  const a = artifact.attribution
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(artifact.chart.title)} · Zimmer</title>
+<style>body{margin:0;background:#fcfbfc;font-family:system-ui,sans-serif;color:#0e1116;display:flex;flex-direction:column;min-height:100vh}
+main{flex:1;display:grid;place-items:center;padding:16px}img{max-width:100%;border-radius:12px;border:1px solid #e7e6ec}
+footer{padding:8px 14px;border-top:1px solid #e7e6ec;background:#fff}footer a{color:#8a91a0;font-size:12px;text-decoration:none;display:inline-flex;gap:6px;align-items:center}
+footer a:hover{color:#0e1116}</style></head>
+<body><main><img src="/api/charts/${encodeURIComponent(artifact.chart.id)}/export?format=gif" alt="${escapeHtml(artifact.chart.title)}"></main>
+<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><img src="${a.logo.src}" width="13" height="13" alt="">${a.text}</a></footer>
+</body></html>`
+}
+
+async function serveStatic(pathname, res) {
+  const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '')
+  const safe = normalize(rel).replace(/^(\.\.[/\\])+/, '')
+  const file = join(DIST, safe)
+  try {
+    const info = await stat(file)
+    if (!info.isFile()) throw new Error('not a file')
+    const data = await readFile(file)
+    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', ...corsHeaders() })
+    return res.end(data)
+  } catch {
+    try {
+      const index = await readFile(join(DIST, 'index.html'))
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...corsHeaders() })
+      return res.end(index)
+    } catch {
+      return json(res, 404, {
+        ok: false,
+        error: 'frontend build not found — run `npm run build` or use `npm run dev`',
+      })
+    }
+  }
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let data = ''
+    req.on('data', (c) => {
+      data += c
+      if (data.length > 1_000_000) {
+        reject(new Error('body too large'))
+        req.destroy()
+      }
+    })
+    req.on('end', () => {
+      try {
+        resolve(data ? JSON.parse(data) : {})
+      } catch {
+        reject(new Error('invalid JSON body'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function json(res, status, obj) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...corsHeaders() })
+  res.end(JSON.stringify(obj))
+}
+function html(res, status, body) {
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...corsHeaders() })
+  res.end(body)
+}
+function corsHeaders() {
+  return {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET,POST,OPTIONS',
+    'access-control-allow-headers': 'content-type,x-zimmer-wallet',
+  }
+}
+function cors(res, status) {
+  res.writeHead(status, corsHeaders())
+  res.end()
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+}

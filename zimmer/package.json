@@ -7,9 +7,12 @@
   "scripts": {
     "test": "node --test tests/",
     "test:watch": "node --test --watch tests/",
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "dev": "concurrently -n server,app -c blue,green \"node --watch server/index.mjs\" \"vite app\"",
+    "dev:app": "vite app",
+    "dev:server": "node --watch server/index.mjs",
+    "server": "node server/index.mjs",
+    "build": "tsc -p app/tsconfig.json --noEmit && vite build app",
+    "preview": "vite preview app"
   },
   "dependencies": {
     "framer-motion": "11.18.2",
@@ -22,6 +25,7 @@
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "4.3.4",
+    "concurrently": "9.1.2",
     "tailwindcss": "4.3.1",
     "typescript": "5.9.3",
     "vite": "6.0.7"

@@ -5,24 +5,15 @@ import { SiteNav } from '../components/SiteNav'
 import { SiteFooter } from '../components/SiteFooter'
 
 type Props = {
-  theme: string
   onGetStarted?: () => void
   onConnectWallet?: () => void
   onHome?: () => void
-  onToggleTheme?: () => void
 }
 
-export default function Pricing({ theme, onGetStarted, onConnectWallet, onHome, onToggleTheme }: Props) {
+export default function Pricing({ onGetStarted, onConnectWallet, onHome }: Props) {
   return (
-    <div className={`${theme === 'dark' ? 'dark' : 'light'} min-h-full bg-bg text-ink`}>
-      <SiteNav
-        current="pricing"
-        theme={theme}
-        onHome={onHome}
-        onPricing={() => {}}
-        onGetStarted={onGetStarted}
-        onToggleTheme={onToggleTheme}
-      />
+    <div className="min-h-full bg-bg text-ink">
+      <SiteNav current="pricing" onHome={onHome} onPricing={() => {}} onGetStarted={onGetStarted} />
 
       <section className="mx-auto max-w-4xl px-5 pt-16 text-center sm:px-8 sm:pt-24">
         <h1 className="font-serif text-[52px] leading-[1.02] tracking-[-0.01em] sm:text-[72px]">Plans for every chart habit.</h1>

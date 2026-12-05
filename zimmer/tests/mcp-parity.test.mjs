@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { zimmerToolDefinitions } from '../src/server/mcp/tools.mjs'
-import { createMcpServer } from '../src/server/mcp/server.mjs'
+import { zimmerToolDefinitions } from '../server/mcp/tools.mjs'
+import { createMcpServer } from '../server/mcp/server.mjs'
 
 /** Minimal pipeline stub — parity is about schemas, not behaviour. */
 const pipeline = { run: async () => ({ ok: true, kind: 'artifact', artifact: { id: 'x' } }) }
@@ -15,7 +15,7 @@ test('MCP tools/list is identical to the website tool-calling schema', () => {
 test('there is exactly one exported tool-definition factory', async () => {
   // Both front doors import the same module, never a copy.
   const serverSrc = await import('node:fs').then((fs) =>
-    fs.readFileSync(new URL('../src/server/mcp/server.mjs', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../server/mcp/server.mjs', import.meta.url), 'utf8'),
   )
   assert.match(serverSrc, /import \{ zimmerToolDefinitions \} from '\.\/tools\.mjs'/)
   assert.equal(/inputSchema\s*:\s*\{/.test(serverSrc), false, 'MCP server must not inline a second schema')

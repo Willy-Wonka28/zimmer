@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CHART_TYPES, CHART_PARAM_SCHEMAS, validateChartRequest } from '../src/server/mcp/chart-schema.mjs'
+import { CHART_TYPES, CHART_PARAM_SCHEMAS, validateChartRequest } from '../server/mcp/chart-schema.mjs'
 
 const VALID = {
   bar_race: { coins: ['bonk', 'dogwifcoin', 'jupiter-exchange-solana'], days: 90, metric: 'market_cap' },

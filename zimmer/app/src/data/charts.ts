@@ -6,7 +6,7 @@ export type ChartSpec = {
   title: string
   source: string
   sourceKind: SourceKind
-  kind: 'line' | 'area' | 'bar'
+  kind: 'line' | 'area' | 'bar' | 'bubble' | 'candlestick'
   unit: 'usd' | 'pct' | 'usdCompact'
   xLabels: string[]
   series: { label: string; color: SeriesColor; values: number[] }[]

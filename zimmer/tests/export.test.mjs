@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renderGif, encodeGif } from '../src/server/export/gif.mjs'
-import { renderMp4, isGif, isMp4 } from '../src/server/export/mp4.mjs'
+import { renderGif, encodeGif } from '../server/export/gif.mjs'
+import { renderMp4, isGif, isMp4 } from '../server/export/mp4.mjs'
 
 const STUB = { values: [10, 14, 9, 22, 18, 31, 27] }
 

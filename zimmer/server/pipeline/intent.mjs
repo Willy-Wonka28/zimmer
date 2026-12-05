@@ -50,11 +50,17 @@ const SUGGESTIONS = [
  * @param {string} prompt
  * @param {{ classify?: (p:string, tools:string[])=>object, tools?: {name:string}[] }} [opts]
  */
-export function classifyIntent(prompt, opts = {}) {
+export async function classifyIntent(prompt, opts = {}) {
   const tools = opts.tools ?? COINGECKO_MCP_TOOLS
   const toolNames = tools.map((t) => t.name)
   const classify = opts.classify ?? heuristicClassifier
-  const raw = classify(prompt, toolNames) ?? {}
+  let raw
+  try {
+    // The classifier may be an async LLM call.
+    raw = (await classify(prompt, toolNames)) ?? {}
+  } catch {
+    raw = heuristicClassifier(prompt)
+  }
 
   // Gate on the real tool list: a hallucinated tool is not answerable.
   const toolOk = raw.answerable === true && raw.tool != null && toolNames.includes(raw.tool)

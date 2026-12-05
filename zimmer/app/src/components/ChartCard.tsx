@@ -13,7 +13,6 @@ export function ChartCard({ chart }: { chart: ChartSpec }) {
   const [embedOpen, setEmbedOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>('30d')
-  const [dark, setDark] = useState(false)
   const [busy, setBusy] = useState<'gif' | 'mp4' | null>(null)
 
   const embed = `<iframe src="${location.origin}/e/${chart.id}" width="640" height="360" frameborder="0" loading="lazy" title="Zimmer chart"></iframe>`
@@ -48,12 +47,11 @@ export function ChartCard({ chart }: { chart: ChartSpec }) {
   }
 
   return (
-    <div className={`overflow-hidden rounded-xl border border-line bg-surface ${dark ? 'dark' : ''}`}>
+    <div className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="p-4 sm:p-5">
         <LiveChart chart={chart} replayKey={replay} />
       </div>
 
-      {/* Exactly two controls: timeframe + theme. */}
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5 sm:px-4">
         <button
           className="btn btn-secondary h-8 px-3 text-[12.5px]"
@@ -61,13 +59,6 @@ export function ChartCard({ chart }: { chart: ChartSpec }) {
           aria-label="Change timeframe"
         >
           {timeframe}
-        </button>
-        <button
-          className="btn btn-secondary h-8 px-3 text-[12.5px]"
-          onClick={() => setDark((d) => !d)}
-          aria-label="Toggle chart theme"
-        >
-          {dark ? 'Light' : 'Dark'}
         </button>
 
         <span className="ml-auto flex items-center gap-2">

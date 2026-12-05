@@ -1,27 +1,39 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { EditPencil, HalfMoon, Lock, SunLight, Wallet } from 'iconoir-react'
+import { EditPencil, Lock, Wallet } from 'iconoir-react'
 
 import { ChartCard } from '../components/ChartCard'
 import { Wordmark } from '../components/Wordmark'
 import { Composer } from '../components/Composer'
 import { LimitModal } from '../components/LimitModal'
 import { respond, SEED_THREAD, type Message } from '../data/respond'
+import { requestChart } from '../data/api'
+import type { ChartSpec } from '../data/charts'
 import type { WalletState } from '../wallet'
 
 const FREE_LIMIT = 3
 
 type Props = {
-  theme: string
   state: 'empty' | 'conversation'
   initialPrompt?: string
   wallet: WalletState
   onHome?: () => void
   onPricing?: () => void
-  onToggleTheme?: () => void
 }
 
-export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPricing, onToggleTheme }: Props) {
+function deviceWallet(): string {
+  try {
+    const existing = localStorage.getItem('zimmer.wallet')
+    if (existing) return existing
+    const id = `guest_${Math.random().toString(36).slice(2, 10)}`
+    localStorage.setItem('zimmer.wallet', id)
+    return id
+  } catch {
+    return 'guest_wallet'
+  }
+}
+
+export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }: Props) {
   const [messages, setMessages] = useState<Message[]>(() => (state === 'empty' ? [] : SEED_THREAD))
   const [left, setLeft] = useState(FREE_LIMIT)
   const [hasKey, setHasKey] = useState(false)
@@ -30,6 +42,7 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
   const [draft, setDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentInitial = useRef(false)
+  const accountId = useRef(deviceWallet())
 
   const outOfFree = left <= 0
   const limited = outOfFree && !hasKey && !wallet.connected
@@ -38,7 +51,13 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
     setMessages(state === 'empty' ? [] : SEED_THREAD)
   }, [state])
 
+  const firstScroll = useRef(true)
   useEffect(() => {
+    // Deep-linking to #chat should start at the top; only auto-follow new messages.
+    if (firstScroll.current) {
+      firstScroll.current = false
+      return
+    }
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [messages])
@@ -46,12 +65,27 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
   useEffect(() => {
     if (initialPrompt && !sentInitial.current) {
       sentInitial.current = true
-      send(initialPrompt)
+      void send(initialPrompt)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPrompt])
 
-  function send(text: string) {
+  function streamText(id: number, text: string, done: () => void) {
+    const words = text.split(' ')
+    let i = 0
+    const timer = setInterval(() => {
+      i++
+      setMessages((m) =>
+        m.map((msg) => (msg.id === id ? { ...msg, phase: 'streaming', text: words.slice(0, i).join(' ') } : msg)),
+      )
+      if (i >= words.length) {
+        clearInterval(timer)
+        done()
+      }
+    }, 24)
+  }
+
+  async function send(text: string) {
     const prompt = text.trim()
     if (!prompt || busy) return
     if (outOfFree && !hasKey && !wallet.connected) {
@@ -60,38 +94,63 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
     }
     setDraft('')
     setBusy(true)
-    const reply = respond(prompt)
     const id = Date.now()
+    const account = wallet.address ?? accountId.current
+
     setMessages((m) => [
       ...m,
       { id, role: 'user', text: prompt },
-      { id: id + 1, role: 'assistant', text: '', status: reply.status, phase: 'fetching' },
+      {
+        id: id + 1,
+        role: 'assistant',
+        text: '',
+        status: 'Checking CoinGecko / GeckoTerminal data…',
+        phase: 'fetching',
+      },
     ])
 
-    const words = reply.text.split(' ')
-    setTimeout(() => {
-      let i = 0
-      const timer = setInterval(() => {
-        i++
-        setMessages((m) =>
-          m.map((msg) => (msg.id === id + 1 ? { ...msg, phase: 'streaming', text: words.slice(0, i).join(' ') } : msg)),
-        )
-        if (i >= words.length) {
-          clearInterval(timer)
-          setMessages((m) =>
-            m.map((msg) => (msg.id === id + 1 ? { ...msg, phase: 'done', chart: reply.chart, decline: reply.decline } : msg)),
-          )
-          if (!wallet.connected && !hasKey) setLeft((l) => Math.max(0, l - 1))
-          setBusy(false)
+    let reply: { text: string; chart?: ChartSpec; decline?: boolean }
+    let remaining: number | undefined
+    let showModal = false
+
+    try {
+      const res = await requestChart(prompt, account, hasKey)
+      if (res.kind === 'limit') {
+        showModal = true
+        reply = { text: "You've hit the free limit. Choose an option to keep charting." }
+      } else if (res.kind === 'invalid') {
+        reply = { text: `I couldn't build that chart: ${(res.errors ?? []).join('; ')}` }
+      } else {
+        reply = {
+          text: res.text ?? res.caption ?? 'Here is your chart.',
+          chart: res.chart,
+          decline: res.kind === 'decline',
         }
-      }, 38)
-    }, 700)
+        remaining = res.remaining
+        if (typeof remaining === 'number') setLeft(remaining)
+      }
+    } catch {
+      // Backend unreachable (e.g. running only the Vite app): local demo mirror.
+      const local = respond(prompt)
+      reply = { text: local.text, chart: local.chart, decline: local.decline }
+    }
+
+    streamText(id + 1, reply.text, () => {
+      setMessages((m) =>
+        m.map((msg) =>
+          msg.id === id + 1
+            ? { ...msg, phase: 'done', text: reply.text, chart: reply.chart, decline: reply.decline }
+            : msg,
+        ),
+      )
+      if (!wallet.connected && !hasKey) setLeft((l) => (typeof remaining === 'number' ? l : Math.max(0, l - 1)))
+      setBusy(false)
+      if (showModal) setModal(true)
+    })
   }
 
-  const dark = theme === 'dark'
-
   return (
-    <div className={`${dark ? 'dark' : 'light'} flex h-screen flex-col bg-bg text-ink`}>
+    <div className="flex h-screen flex-col bg-bg text-ink">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 sm:px-5">
         <button onClick={onHome} className="-mb-1 leading-none">
           <Wordmark className="text-[26px]" />
@@ -116,13 +175,6 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
           ) : (
             <FreeMeter left={left} total={FREE_LIMIT} />
           )}
-          <button
-            onClick={onToggleTheme}
-            aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="btn btn-secondary h-8 w-8 px-0"
-          >
-            {dark ? <SunLight className="h-4 w-4" /> : <HalfMoon className="h-4 w-4" />}
-          </button>
           {!wallet.connected && (
             <button onClick={wallet.connect} className="btn btn-primary h-8 px-3 text-[12.5px]">
               <Wallet className="h-3.5 w-3.5" />
@@ -141,7 +193,7 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
               {SUGGESTIONS.map((s) => (
                 <button
                   key={s}
-                  onClick={() => send(s)}
+                  onClick={() => void send(s)}
                   className="rounded-lg border border-line bg-surface px-4 py-3 text-left text-[14px] leading-snug text-ink transition-[border-color,background-color] duration-200 ease-in-out hover:border-line-strong hover:bg-sunken"
                 >
                   {s}
@@ -227,7 +279,7 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
 
       <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6 sm:pb-5">
         <div className="mx-auto max-w-3xl">
-          <Composer value={draft} onChange={setDraft} onSend={() => send(draft)} busy={busy} />
+          <Composer value={draft} onChange={setDraft} onSend={() => void send(draft)} busy={busy} />
           <p className="mt-2 text-center text-[11.5px] text-faint">
             Data from CoinGecko and GeckoTerminal. Not financial advice.
           </p>
@@ -252,9 +304,9 @@ export default function Chat({ theme, state, initialPrompt, wallet, onHome, onPr
 
 const SUGGESTIONS = [
   'SOL vs JUP price, last 30 days',
-  'Bitcoin price over the last 90 days',
-  'BONK pool volume this week',
-  'WIF vs BONK vs JTO, % change',
+  'Show BONK/SOL pool candles, 1h',
+  'Bubble chart of Solana movers this week',
+  'Solana DEX volume, last 90 days',
 ]
 
 function FreeMeter({ left, total }: { left: number; total: number }) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decideQuota, createAccountStore, FREE_LIMIT, QUOTA_DECISIONS } from '../src/server/pipeline/quota.mjs'
+import { decideQuota, createAccountStore, FREE_LIMIT, QUOTA_DECISIONS } from '../server/pipeline/quota.mjs'
 
 test('first three generations are free and need no key', () => {
   for (const used of [0, 1, 2]) {
