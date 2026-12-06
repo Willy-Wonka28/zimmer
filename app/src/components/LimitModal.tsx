@@ -44,8 +44,10 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
 
   const submitKey = () => {
     const value = key.trim()
-    if (!/^sk-(or-)?[A-Za-z0-9_-]{16,}$/.test(value)) {
-      setKeyError('Paste a valid OpenRouter key (starts with sk-or-).')
+    const looksOpenRouter = /^sk-(or-)?[A-Za-z0-9_-]{16,}$/.test(value)
+    const looksForeign = /^sk-(ant|proj)-/i.test(value)
+    if (!looksOpenRouter || looksForeign) {
+      setKeyError('Paste an OpenRouter key (starts with sk-or-), not an Anthropic or OpenAI key.')
       return
     }
     onSubmitKey(value)
@@ -137,7 +139,7 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
                 className="mt-1.5 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-[12.5px] text-ink outline-none transition-colors focus:border-blue focus:ring-2 focus:ring-blue/15"
               />
               <p className="mt-1.5 text-[11.5px] leading-snug text-faint">
-                Used once for this request. Never stored or logged by Zimmer.
+                OpenRouter keys only. Used once for this request, never stored or logged by Zimmer.
               </p>
               {keyError && <p className="mt-1 text-[12px] text-down">{keyError}</p>}
               <button className="btn btn-primary mt-3 h-10 w-full text-[13.5px]" onClick={submitKey}>

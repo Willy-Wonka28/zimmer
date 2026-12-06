@@ -32,4 +32,10 @@ Replace the stub URLs with the deployed platform and MCP endpoint.
 - Access: 10 free charts, then bring your own OpenRouter key or pay with a verified Solana transfer.
 - Output: animated chart, GIF/MP4, iframe embed, and the required attribution.
 
+## Security
+
+- Real keys stay in `.env`; `.env.example` has placeholders only.
+- BYOK keys are verified by OpenRouter, used per request, never stored.
+- SOL payments are checked on chain before a chart credit is granted.
+
 No SQL. No script embeds. No real keys committed.

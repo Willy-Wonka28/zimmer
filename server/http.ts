@@ -11,7 +11,7 @@ import { createPipeline } from './pipeline/pipeline.ts'
 import { createAccountStore, FREE_LIMIT } from './pipeline/quota.ts'
 import { createMcpServer } from './mcp/server.ts'
 import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
-import { createLlm, isPlausibleUserKey } from './llm/openrouter.ts'
+import { createLlm, isPlausibleUserKey, verifyUserKey } from './llm/openrouter.ts'
 import { createWalletAuth } from './wallet-auth.ts'
 import { createSolanaPaymentVerifier } from './payments/solana.ts'
 import { loadConfig, hasRealKey } from './config.ts'
@@ -54,6 +54,7 @@ export function createApp(opts: any = {}) {
     })
   const mcp = createMcpServer(pipeline)
   const walletAuth = opts.walletAuth ?? createWalletAuth({ store: pipeline.store })
+  const checkUserKey = opts.verifyUserKey ?? ((key: string) => verifyUserKey({ apiKey: key }))
   const payments =
     opts.payments ??
     createSolanaPaymentVerifier({
@@ -163,8 +164,19 @@ export function createApp(opts: any = {}) {
           return json(res, 400, {
             ok: false,
             kind: 'invalid',
-            errors: ['That does not look like an OpenRouter API key.'],
+            errors: ['That is not a valid OpenRouter key. Paste an OpenRouter key starting with sk-or-.'],
           })
+        }
+        if (userKey) {
+          // Never let an unverified key unlock the BYOK payment bypass.
+          const check = await checkUserKey(userKey)
+          if (!check.ok) {
+            return json(res, 400, {
+              ok: false,
+              kind: 'invalid',
+              errors: [check.error || 'OpenRouter rejected that key.'],
+            })
+          }
         }
         // BYOK is used for this request only and never stored or logged.
         const requestLlm = userKey
