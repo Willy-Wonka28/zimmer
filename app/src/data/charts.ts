@@ -1,6 +1,11 @@
 export type SeriesColor = 'blue' | 'violet' | 'pink' | 'teal'
 export type SourceKind = 'coingecko' | 'geckoterminal'
 
+export type ChartSeries = { label: string; color: SeriesColor; values: number[] }
+export type ChartCandle = { t: number; o: number; h: number; l: number; c: number; v: number }
+export type ChartBubble = { label: string; x: number; y: number; r: number; color: SeriesColor }
+export type ChartRaceFrame = { label: string; items: { label: string; value: number; color: SeriesColor }[] }
+
 export type ChartSpec = {
   id: string
   title: string
@@ -9,7 +14,21 @@ export type ChartSpec = {
   kind: 'line' | 'area' | 'bar' | 'bubble' | 'candlestick'
   unit: 'usd' | 'pct' | 'usdCompact'
   xLabels: string[]
-  series: { label: string; color: SeriesColor; values: number[] }[]
+  series: ChartSeries[]
+  /** Real OHLCV candles when the source supplied them. */
+  candles?: ChartCandle[]
+  /** Bubble-cluster points: x = 24h %, y = volume, r = market cap/reserve. */
+  bubbles?: ChartBubble[]
+  /** Bar-chart race frames, one per time step. */
+  frames?: ChartRaceFrame[]
+  insight?: {
+    deltaPct: number
+    direction: string
+    extreme: number
+    sharpMove: boolean
+    maxCandleMovePct?: number
+    sharpMoveIndex?: number
+  }
 }
 
 /** Deterministic random walk, so the same prompt always draws the same chart. */
@@ -83,52 +102,3 @@ export const EMBED_CHART: ChartSpec = {
   xLabels: ['Jun 8', 'Jun 9', 'Jun 10', 'Jun 11', 'Jun 12', 'Jun 13', 'Jun 14'],
   series: [{ label: 'Volume', color: 'pink', values: [18.2e6, 22.4e6, 15.9e6, 31.7e6, 27.3e6, 38.1e6, 29.6e6] }],
 }
-
-export const GALLERY: { id: string; prompt: string; chart: ChartSpec }[] = [
-  {
-    id: 'g1',
-    prompt: 'Bitcoin price over the last 90 days',
-    chart: {
-      id: 'g1',
-      title: 'BTC · 90 days',
-      source: 'CoinGecko · USD',
-      sourceKind: 'coingecko',
-      kind: 'area',
-      unit: 'usd',
-      xLabels: dayLabels(45),
-      series: [{ label: 'BTC', color: 'blue', values: walk(7, 45, 61200, 0.02, 0.002) }],
-    },
-  },
-  {
-    id: 'g2',
-    prompt: 'WIF vs BONK vs JTO, % change this month',
-    chart: {
-      id: 'g2',
-      title: 'WIF · BONK · JTO',
-      source: 'CoinGecko · % change',
-      sourceKind: 'coingecko',
-      kind: 'line',
-      unit: 'pct',
-      xLabels: dayLabels(14),
-      series: [
-        { label: 'WIF', color: 'teal', values: toPct(walk(59, 14, 2.4, 0.06, 0.006)) },
-        { label: 'BONK', color: 'pink', values: toPct(walk(47, 14, 0.000024, 0.07, -0.002)) },
-        { label: 'JTO', color: 'violet', values: toPct(walk(73, 14, 2.8, 0.05, 0.001)) },
-      ],
-    },
-  },
-  {
-    id: 'g3',
-    prompt: 'Hourly volume for the JUP/USDC pool today',
-    chart: {
-      id: 'g3',
-      title: 'JUP/USDC · 24h volume',
-      source: 'GeckoTerminal · Meteora',
-      sourceKind: 'geckoterminal',
-      kind: 'bar',
-      unit: 'usdCompact',
-      xLabels: hourLabels(12).map((_, i) => `${String(i * 2).padStart(2, '0')}:00`),
-      series: [{ label: 'Volume', color: 'teal', values: walk(5, 12, 1.2e6, 0.25, 0.01) }],
-    },
-  },
-]

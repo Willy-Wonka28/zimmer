@@ -1,7 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 
-import type { ChartSpec, SeriesColor } from '../data/charts'
+import type { ChartCandle, ChartSpec, SeriesColor } from '../data/charts'
 
 type Props = {
   chart: ChartSpec
@@ -18,6 +18,8 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
   const H = compact ? 150 : 260
   const [hover, setHover] = useState<number | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
+  const frames = chart.frames
+  const [frameIndex, setFrameIndex] = useState(0)
 
   const n = chart.xLabels.length
   const band = chart.kind === 'bar' || chart.kind === 'bubble' || chart.kind === 'candlestick'
@@ -31,6 +33,18 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
   const change = chart.unit === 'pct' ? last : ((last - first) / first) * 100
   const up = change >= 0
   const drawDur = reduce ? 0 : compact ? 0.7 : 0.95
+
+  // Bar-chart race: step through time frames.
+  useEffect(() => {
+    setFrameIndex(0)
+    if (!frames || frames.length < 2 || reduce) return
+    const timer = setInterval(() => {
+      setFrameIndex((i) => (i + 1) % frames.length)
+    }, 1100)
+    return () => clearInterval(timer)
+  }, [frames, reduce, replayKey])
+
+  const raceFrame = frames?.length ? frames[Math.min(frameIndex, frames.length - 1)] : null
 
   const onMove = (e: React.MouseEvent) => {
     const r = boxRef.current?.getBoundingClientRect()
@@ -49,16 +63,36 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
           <p className={`font-semibold tracking-[-0.01em] text-ink ${compact ? 'text-[14px]' : 'text-[16px]'}`}>
             {chart.title}
           </p>
-          <p className="mt-0.5 text-[12px] text-faint">{chart.source}</p>
+          <p className="mt-0.5 text-[12px] text-faint">
+            {chart.source}
+            {raceFrame ? ` · ${raceFrame.label}` : ''}
+          </p>
         </div>
         {!compact && (
           <div className="text-right">
-            <p className="font-mono text-[18px] font-medium tabular-nums text-ink">
-              {format(primary.values[shownIndex], chart.unit)}
-            </p>
-            <p className={`text-[12px] font-medium tabular-nums ${up ? 'text-teal' : 'text-down'}`}>
-              {hover === null ? `${up ? '+' : ''}${change.toFixed(1)}% over period` : chart.xLabels[shownIndex]}
-            </p>
+            {raceFrame ? (
+              <>
+                <p className="font-mono text-[18px] font-medium tabular-nums text-ink">
+                  {format(raceFrame.items[0]?.value ?? 0, chart.unit)}
+                </p>
+                <p className="text-[12px] font-medium text-muted">top · {raceFrame.items[0]?.label}</p>
+              </>
+            ) : (
+              <>
+                <p className="font-mono text-[18px] font-medium tabular-nums text-ink">
+                  {format(primary.values[shownIndex], chart.unit)}
+                </p>
+                <p className={`text-[12px] font-medium tabular-nums ${up ? 'text-teal' : 'text-down'}`}>
+                  {hover === null ? `${up ? '+' : ''}${change.toFixed(1)}% over period` : chart.xLabels[shownIndex]}
+                </p>
+              </>
+            )}
+            {chart.insight?.sharpMove && (
+              <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-pink-soft px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-down">
+                Sharp move
+                {chart.insight.maxCandleMovePct ? ` · ${chart.insight.maxCandleMovePct}%` : ''}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -68,11 +102,11 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
           ref={boxRef}
           className="relative min-w-0 flex-1"
           style={{ height: H }}
-          onMouseMove={compact ? undefined : onMove}
+          onMouseMove={compact || frames ? undefined : onMove}
           onMouseLeave={() => setHover(null)}
         >
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
-            {ticks.map((t) => (
+            {!frames && ticks.map((t) => (
               <line
                 key={t}
                 x1={0}
@@ -86,7 +120,11 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
             ))}
 
             <g key={replayKey}>
-              {chart.kind === 'bar' &&
+              {chart.kind === 'bar' && frames && (
+                <BarRace frames={frames} frame={raceFrame} unit={chart.unit} H={H} reduce={!!reduce} />
+              )}
+
+              {chart.kind === 'bar' && !frames &&
                 primary.values.map((v, i) => {
                   const bw = (W / n) * 0.62
                   const top = y(v)
@@ -108,7 +146,10 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
                   )
                 })}
 
-              {chart.kind === 'bubble' &&
+              {chart.kind === 'bubble' && chart.bubbles?.length ? (
+                <BubbleClusters chart={chart} H={H} reduce={!!reduce} />
+              ) : (
+                chart.kind === 'bubble' &&
                 primary.values.map((v, i) => {
                   const maxV = Math.max(...primary.values, 1)
                   const r = 5 + Math.sqrt(Math.max(v, 0) / maxV) * 24
@@ -128,36 +169,12 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
                       style={{ transformOrigin: `${x(i)}px ${y(v)}px`, transformBox: 'view-box' }}
                     />
                   )
-                })}
+                })
+              )}
 
-              {chart.kind === 'candlestick' &&
-                primary.values.map((close, i) => {
-                  const open = i === 0 ? close * 0.995 : primary.values[i - 1]
-                  const high = Math.max(open, close) * 1.012
-                  const low = Math.min(open, close) * 0.988
-                  const cw = (W / n) * 0.52
-                  const upCandle = close >= open
-                  const color = upCandle ? 'var(--teal)' : 'var(--down)'
-                  const bodyTop = y(Math.max(open, close))
-                  const bodyH = Math.max(1.5, Math.abs(y(open) - y(close)))
-                  return (
-                    <g key={i} opacity={hover === null || hover === i ? 1 : 0.5}>
-                      <line x1={x(i)} x2={x(i)} y1={y(high)} y2={y(low)} stroke={color} strokeWidth={1.2} />
-                      <motion.rect
-                        x={x(i) - cw / 2}
-                        y={bodyTop}
-                        width={cw}
-                        height={bodyH}
-                        rx={1}
-                        fill={color}
-                        initial={{ scaleY: reduce ? 1 : 0 }}
-                        animate={{ scaleY: 1 }}
-                        transition={{ duration: reduce ? 0 : 0.4, delay: reduce ? 0 : Math.min(i * 0.02, 0.4), ease: EASE }}
-                        style={{ transformOrigin: `${x(i)}px ${bodyTop + bodyH}px`, transformBox: 'view-box' }}
-                      />
-                    </g>
-                  )
-                })}
+              {chart.kind === 'candlestick' && (
+                <Candles chart={chart} H={H} n={n} reduce={!!reduce} x={x} y={y} hover={hover} />
+              )}
 
               {(chart.kind === 'line' || chart.kind === 'area') &&
                 chart.series.map((s, si) => {
@@ -206,7 +223,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
             ))}
         </div>
 
-        {!compact && (
+        {!compact && !frames && chart.kind !== 'bubble' && (
           <div className="relative w-12 shrink-0" style={{ height: H }}>
             {ticks.map((t) => (
               <span
@@ -222,13 +239,15 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
       </div>
 
       {!compact && (
-        <div className="mt-2 flex justify-between pr-15 font-mono text-[11px] text-faint">
-          <span>{chart.xLabels[0]}</span>
-          <span className="hidden sm:inline">{chart.xLabels[Math.floor(n / 2)]}</span>
-          <span>{chart.xLabels[n - 1]}</span>
+        <div className="mt-2 flex justify-between font-mono text-[11px] text-faint">
+          <span>{raceFrame ? raceFrame.label : chart.xLabels[0]}</span>
+          <span className="hidden sm:inline">
+            {frames ? 'market-cap race · animated' : chart.xLabels[Math.floor(n / 2)]}
+          </span>
+          <span>{frames ? `${frames.length} frames` : chart.xLabels[n - 1]}</span>
         </div>
       )}
-      {chart.series.length > 1 && (
+      {chart.series.length > 1 && !frames && (
         <div className={`flex flex-wrap gap-x-4 gap-y-1 ${compact ? 'mt-3' : 'mt-4'}`}>
           {chart.series.map((s) => (
             <span key={s.label} className="flex items-center gap-1.5 text-[12px] text-muted">
@@ -243,6 +262,189 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
   )
 }
 
+function BarRace({
+  frames,
+  frame,
+  unit,
+  H,
+  reduce,
+}: {
+  frames: NonNullable<ChartSpec['frames']>
+  frame: NonNullable<ChartSpec['frames']>[number] | null
+  unit: ChartSpec['unit']
+  H: number
+  reduce: boolean
+}) {
+  if (!frame) return null
+  const maxValue = Math.max(...frames.flatMap((f) => f.items.map((i) => i.value)), 1)
+  const rows = Math.max(frame.items.length, 1)
+  const rowH = H / rows
+  const gutter = 58
+  const maxBar = W - gutter - 78
+
+  return (
+    <g>
+      {frame.items.map((item, rank) => {
+        const width = Math.max(4, (item.value / maxValue) * maxBar)
+        return (
+          <motion.g
+            key={item.label}
+            initial={false}
+            animate={{ y: rank * rowH }}
+            transition={{ duration: reduce ? 0 : 0.6, ease: EASE }}
+          >
+            <rect x={0} y={rowH * 0.16} width={W} height={rowH * 0.68} rx={4} fill="var(--sunken)" opacity={0.35} />
+            <motion.rect
+              x={gutter}
+              y={rowH * 0.16}
+              height={rowH * 0.68}
+              rx={4}
+              fill={colorVar(item.color)}
+              animate={{ width }}
+              transition={{ duration: reduce ? 0 : 0.6, ease: EASE }}
+            />
+            <text x={0} y={rowH * 0.5 + 4} fontSize={11.5} fontWeight={600} fill="var(--ink)">
+              {item.label}
+            </text>
+            <motion.text
+              animate={{ x: gutter + width + 7 }}
+              y={rowH * 0.5 + 4}
+              fontSize={11}
+              fontFamily="JetBrains Mono, monospace"
+              fill="var(--muted)"
+            >
+              {format(item.value, unit, true)}
+            </motion.text>
+          </motion.g>
+        )
+      })}
+    </g>
+  )
+}
+
+function BubbleClusters({ chart, H, reduce }: { chart: ChartSpec; H: number; reduce: boolean }) {
+  const bubbles = chart.bubbles ?? []
+  const xs = bubbles.map((b) => b.x)
+  const xMin = Math.min(...xs, -1)
+  const xMax = Math.max(...xs, 1)
+  const maxY = Math.max(...bubbles.map((b) => b.y), 1)
+  const maxR = Math.max(...bubbles.map((b) => b.r), 1)
+  const pad = 30
+  const bx = (v: number) => pad + ((v - xMin) / (xMax - xMin || 1)) * (W - pad * 2)
+  const by = (v: number) => H - 18 - (v / maxY) * (H - 48)
+  const br = (v: number) => 5 + Math.sqrt(Math.max(v, 0) / maxR) * 24
+  const zero = bx(0)
+
+  return (
+    <g>
+      <line x1={pad} x2={W - pad} y1={H - 18} y2={H - 18} stroke="var(--line-strong)" vectorEffect="non-scaling-stroke" />
+      <line x1={zero} x2={zero} y1={10} y2={H - 18} stroke="var(--line-strong)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+      <text x={W - pad} y={H - 4} textAnchor="end" fontSize={10.5} fill="var(--faint)">
+        24h change →
+      </text>
+      <text x={pad} y={12} fontSize={10.5} fill="var(--faint)">
+        volume ↑
+      </text>
+      {bubbles.map((b, i) => (
+        <motion.g
+          key={`${b.label}-${i}`}
+          initial={{ opacity: 0, scale: reduce ? 1 : 0.6 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: reduce ? 0 : 0.45, delay: reduce ? 0 : Math.min(i * 0.03, 0.45), ease: EASE }}
+          style={{ transformOrigin: `${bx(b.x)}px ${by(b.y)}px`, transformBox: 'view-box' }}
+        >
+          <circle
+            cx={bx(b.x)}
+            cy={by(b.y)}
+            r={br(b.r)}
+            fill={colorVar(b.color)}
+            fillOpacity={0.24}
+            stroke={colorVar(b.color)}
+            strokeWidth={1.4}
+          />
+          <text
+            x={bx(b.x)}
+            y={by(b.y) + 3}
+            textAnchor="middle"
+            fontSize={br(b.r) > 16 ? 10 : 8.5}
+            fontWeight={600}
+            fill="var(--ink)"
+            opacity={0.9}
+          >
+            {b.label}
+          </text>
+        </motion.g>
+      ))}
+    </g>
+  )
+}
+
+function Candles({
+  chart,
+  H,
+  n,
+  reduce,
+  x,
+  y,
+  hover,
+}: {
+  chart: ChartSpec
+  H: number
+  n: number
+  reduce: boolean
+  x: (i: number) => number
+  y: (v: number) => number
+  hover: number | null
+}) {
+  const real = chart.candles?.length ? chart.candles : synthesizeCandles(chart.series[0].values)
+  const cw = (W / n) * 0.52
+  const sharpIndex = chart.insight?.sharpMove ? chart.insight.sharpMoveIndex : -1
+
+  return (
+    <>
+      {real.map((c: ChartCandle, i: number) => {
+        const upCandle = c.c >= c.o
+        const color = upCandle ? 'var(--teal)' : 'var(--down)'
+        const bodyTop = y(Math.max(c.o, c.c))
+        const bodyH = Math.max(1.5, Math.abs(y(c.o) - y(c.c)))
+        return (
+          <g key={i} opacity={hover === null || hover === i ? 1 : 0.5}>
+            <line x1={x(i)} x2={x(i)} y1={y(c.h)} y2={y(c.l)} stroke={color} strokeWidth={1.2} />
+            <motion.rect
+              x={x(i) - cw / 2}
+              y={bodyTop}
+              width={cw}
+              height={bodyH}
+              rx={1}
+              fill={color}
+              stroke={i === sharpIndex ? 'var(--ink)' : 'none'}
+              strokeWidth={i === sharpIndex ? 1.4 : 0}
+              initial={{ scaleY: reduce ? 1 : 0 }}
+              animate={{ scaleY: 1 }}
+              transition={{ duration: reduce ? 0 : 0.4, delay: reduce ? 0 : Math.min(i * 0.02, 0.4), ease: EASE }}
+              style={{ transformOrigin: `${x(i)}px ${bodyTop + bodyH}px`, transformBox: 'view-box' }}
+            />
+          </g>
+        )
+      })}
+    </>
+  )
+}
+
+function synthesizeCandles(closes: number[]): ChartCandle[] {
+  return closes.map((close, i) => {
+    const open = i === 0 ? close * 0.995 : closes[i - 1]
+    return {
+      t: i,
+      o: open,
+      h: Math.max(open, close) * 1.012,
+      l: Math.min(open, close) * 0.988,
+      c: close,
+      v: 0,
+    }
+  })
+}
+
 function colorVar(c: SeriesColor) {
   return c === 'teal' ? 'var(--teal-bright)' : `var(--${c})`
 }
@@ -250,14 +452,11 @@ function colorVar(c: SeriesColor) {
 function scale(chart: ChartSpec) {
   let all = chart.series.flatMap((s) => s.values)
   if (chart.kind === 'candlestick') {
-    const withWicks: number[] = []
-    const vals = chart.series[0].values
-    for (let i = 0; i < vals.length; i++) {
-      const open = i === 0 ? vals[i] * 0.995 : vals[i - 1]
-      const close = vals[i]
-      withWicks.push(Math.max(open, close) * 1.012, Math.min(open, close) * 0.988)
-    }
-    all = [...all, ...withWicks]
+    const candles = chart.candles?.length ? chart.candles : synthesizeCandles(chart.series[0].values)
+    all = [...all, ...candles.flatMap((c) => [c.h, c.l])]
+  }
+  if (chart.kind === 'bubble' && chart.bubbles?.length) {
+    all = chart.bubbles.map((b) => b.y)
   }
   let lo = Math.min(...all)
   let hi = Math.max(...all)

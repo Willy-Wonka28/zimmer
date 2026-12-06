@@ -14,8 +14,10 @@ import { renderGif } from '../export/gif.ts'
 import { renderMp4 } from '../export/mp4.ts'
 import { buildEmbedSnippet } from '../export/snippet.ts'
 
-/** Two of the four chart types genuinely query Solana GeckoTerminal endpoints. */
+/** Candlestick + bubble genuinely query Solana GeckoTerminal on-chain endpoints. */
 const ONCHAIN_TYPES = new Set(['candlestick', 'bubble'])
+
+const COLORS = ['violet', 'teal', 'pink', 'blue']
 
 /**
  * @param {{
@@ -35,15 +37,17 @@ export function createPipeline(deps) {
     store,
     /**
      * @param {{ prompt:string, wallet:string, chartType?:string, params?:object,
-     *   hasUserKey?:boolean, paymentVerified?:boolean, surface?:'web'|'mcp' }} req
+     *   hasUserKey?:boolean, paymentVerified?:boolean, surface?:'web'|'mcp',
+     *   llm?:any, title?:string }} req
      */
     async run(req) {
       const surface = req.surface ?? 'web'
+      const llm = req.llm ?? deps.llm
       const account = store.get(req.wallet)
       const generation = account.generationsUsed
 
       // 2. Intent gate (using the cached CoinGecko MCP tool list).
-      const intent = await classifyIntent(req.prompt, { classify: deps.llm?.classify })
+      const intent = await classifyIntent(req.prompt, { classify: llm?.classify })
       if (!intent.answerable) {
         // 3b. Decline is a normal chat message, never an error state.
         return {
@@ -77,30 +81,40 @@ export function createPipeline(deps) {
         return { ok: false, kind: 'invalid', errors: check.errors, intent }
       }
 
-      // 4. Fetch data through CoinGecko MCP. Source flag comes from the tool.
+      // 4. Fetch data through CoinGecko MCP. Source flag comes from the chart type.
       const source = ONCHAIN_TYPES.has(chartType) ? 'geckoterminal' : 'coingecko'
       const tool = toolForChart(chartType)
-      const data = await deps.mcpClient.call(tool, params)
-      const series = extractSeries(data)
-      const insight = computeInsight(series)
+      const raw = await deps.mcpClient.call(tool, params)
+      const data = normalizeData(raw, chartType, params)
+      let insight = computeInsight(data.series)
+      if (chartType === 'candlestick' && data.candles?.length) {
+        insight = { ...insight, ...candleInsight(data.candles) }
+      }
 
       // 5. LLM only phrases the pre-computed insight.
       const captionPrompt = buildInsightPrompt(CAPTION_TEMPLATE, insight)
-      const caption =
-        typeof deps.llm?.phrase === 'function'
-          ? await deps.llm.phrase(captionPrompt)
-          : defaultCaption(insight)
+      let caption
+      try {
+        caption =
+          typeof llm?.phrase === 'function' ? await llm.phrase(captionPrompt) : defaultCaption(insight)
+      } catch {
+        // A user-supplied key can fail/expire; the computed caption is always safe.
+        caption = defaultCaption(insight)
+      }
 
       // Attribution baked into the render step from the actual source.
       const attribution = pickAttribution(source)
-      const chart = buildChart({ chartType, params, series, source, title: req.title })
+      const chart = buildChart({ chartType, params, data, source, title: req.title, insight })
       const id = chart.id
 
-      const gif = renderGif({ values: series })
-      const mp4 = renderMp4({ values: series })
+      const gif = renderGif({ values: data.series })
+      const mp4 = renderMp4({ values: data.series })
       const embed = buildEmbedSnippet(id, { source, base: deps.publicBaseUrl })
 
       store.increment(req.wallet)
+      if (quota.decision === 'zimmer-paid' && store.consumePaymentCredit) {
+        store.consumePaymentCredit(req.wallet)
+      }
       const remaining = Math.max(0, freeLimit - store.get(req.wallet).generationsUsed)
 
       const artifactRef = {
@@ -148,51 +162,130 @@ function toolForChart(chartType) {
       return 'get_pool_ohlcv'
     case 'bubble':
       return 'get_trending_pools'
-    case 'line':
-      return 'get_global_market_data'
     case 'bar_race':
+      return 'get_coins_market_chart'
+    case 'line':
     default:
       return 'get_coin_market_chart'
   }
 }
 
-function extractSeries(data) {
-  const s = data?.series ?? data?.values ?? data?.prices
-  if (!Array.isArray(s) || s.length < 2) {
-    throw new Error('MCP data did not contain a usable series')
+/** Normalise the data source into the shapes the chart renderer understands. */
+function normalizeData(raw, chartType, params) {
+  const seriesList = Array.isArray(raw?.seriesList)
+    ? raw.seriesList
+        .map((s, i) => ({
+          label: String(s.label ?? `Series ${i + 1}`),
+          color: s.color ?? COLORS[i % COLORS.length],
+          values: numericSeries(s.values ?? s.series),
+        }))
+        .filter((s) => s.values.length > 1)
+    : []
+
+  const primary =
+    seriesList.length > 0 ? seriesList[0].values : numericSeries(raw?.series ?? raw?.values ?? raw?.prices)
+
+  if (primary.length < 2) throw new Error('MCP data did not contain a usable series')
+
+  const xLabels = Array.isArray(raw?.xLabels) ? raw.xLabels.map(String) : labelsFor(chartType, primary.length)
+  const candles = Array.isArray(raw?.candles)
+    ? raw.candles
+        .map((c) => ({
+          t: Number(c.t ?? c[0]),
+          o: Number(c.o ?? c[1]),
+          h: Number(c.h ?? c[2]),
+          l: Number(c.l ?? c[3]),
+          c: Number(c.c ?? c[4]),
+          v: Number(c.v ?? c[5] ?? 0),
+        }))
+        .filter((c) => [c.o, c.h, c.l, c.c].every(Number.isFinite))
+    : []
+
+  const bubbles = Array.isArray(raw?.bubbles)
+    ? raw.bubbles
+        .map((b) => ({
+          label: String(b.label ?? b.symbol ?? ''),
+          x: Number(b.x ?? b.change ?? 0),
+          y: Number(b.y ?? b.volume ?? 0),
+          r: Number(b.r ?? b.marketCap ?? b.reserve ?? 0),
+          color: b.color ?? COLORS[0],
+        }))
+        .filter((b) => b.label && Number.isFinite(b.x) && Number.isFinite(b.y))
+    : []
+
+  const seriesValues = seriesList.length > 0 ? seriesList.map((s) => s.values) : [primary]
+  const frames =
+    chartType === 'bar_race' && seriesList.length > 1
+      ? buildRaceFrames(seriesList, Array.isArray(raw?.timestamps) ? raw.timestamps : null)
+      : undefined
+
+  return {
+    series: primary,
+    seriesList: seriesList.length > 0 ? seriesList : null,
+    seriesValues,
+    frames,
+    candles,
+    bubbles,
+    xLabels,
+    sourceMeta: raw?.meta,
   }
-  const out = s
-    .map((v) => (typeof v === 'number' ? v : Number(v?.value ?? v?.[1] ?? v)))
+}
+
+function numericSeries(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((v) => (typeof v === 'number' ? v : Number(v?.value ?? v?.[1] ?? v?.close ?? v)))
     .filter(Number.isFinite)
-  if (out.length < 2) throw new Error('MCP data did not contain a usable series')
-  return out
 }
 
-function chartTypeForPrompt(prompt) {
-  const p = String(prompt ?? '').toLowerCase()
-  if (/candle|ohlcv|ohlc|pool/.test(p)) return 'candlestick'
-  if (/bubble/.test(p)) return 'bubble'
-  if (/race|market cap|marketcap/.test(p)) return 'bar_race'
-  return 'line'
+/** Align each coin's market-cap history into shared animation frames. */
+function buildRaceFrames(seriesList, timestamps) {
+  const n = Math.min(...seriesList.map((s) => s.values.length))
+  if (n < 2) return undefined
+  return Array.from({ length: n }, (_, i) => {
+    const items = seriesList
+      .map((s) => ({
+        label: s.label,
+        value: s.values[s.values.length - n + i],
+        color: s.color,
+      }))
+      .sort((a, b) => b.value - a.value)
+    return {
+      label: timestamps?.[timestamps.length - n + i]
+        ? labelFromTimestamp(timestamps[timestamps.length - n + i])
+        : `Frame ${i + 1}`,
+      items,
+    }
+  })
 }
 
-function paramsForPrompt(prompt, chartType) {
-  const p = String(prompt ?? '').toLowerCase()
-  const days = /7|week/.test(p) ? 7 : /90|quarter/.test(p) ? 90 : /year|365/.test(p) ? 365 : 30
-  if (chartType === 'candlestick') {
-    return { poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', timeframe: '1h', limit: 48 }
-  }
-  if (chartType === 'bubble') {
-    return { coins: ['solana', 'bonk', 'dogwifcoin'], window: '7d' }
-  }
-  if (chartType === 'bar_race') {
-    return { coins: ['bonk', 'dogwifcoin', 'jupiter-exchange-solana'], days, metric: 'market_cap' }
-  }
-  return { metric: /dex|volume/.test(p) ? 'solana_dex_volume' : 'solana_market_cap', days }
+function labelFromTimestamp(ts) {
+  const d = new Date(Number(ts))
+  if (Number.isNaN(d.getTime())) return String(ts)
+  return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
 }
 
-function buildChart({ chartType, params, series, source, title }) {
-  const n = series.length
+/** Biggest single-candle body move — the candlestick "sharp pump/dump" signal. */
+export function candleInsight(candles) {
+  let maxPct = 0
+  let at = 0
+  for (let i = 0; i < candles.length; i++) {
+    const { o, c } = candles[i]
+    if (!o) continue
+    const pct = Math.abs(((c - o) / o) * 100)
+    if (pct > maxPct) {
+      maxPct = pct
+      at = i
+    }
+  }
+  return {
+    maxCandleMovePct: round(maxPct, 2),
+    sharpMove: maxPct >= 5,
+    sharpMoveIndex: at,
+  }
+}
+
+function buildChart({ chartType, params, data, source, title, insight }) {
   const kind =
     chartType === 'candlestick'
       ? 'candlestick'
@@ -206,7 +299,21 @@ function buildChart({ chartType, params, series, source, title }) {
       ? 'usdCompact'
       : chartType === 'line' && params.metric === 'solana_dex_volume'
         ? 'usdCompact'
-        : 'usd'
+        : chartType === 'candlestick'
+          ? 'usd'
+          : 'usdCompact'
+
+  const series =
+    chartType === 'bar_race' && data.seriesList
+      ? data.seriesList.slice(0, 8)
+      : [
+          {
+            label: seriesLabel(chartType, params),
+            color: source === 'geckoterminal' ? 'teal' : 'violet',
+            values: data.candles.length > 1 ? data.candles.map((c) => c.c) : data.series,
+          },
+        ]
+
   return {
     id: chartId(chartType, params),
     title: title ?? defaultTitle(chartType, params),
@@ -214,14 +321,12 @@ function buildChart({ chartType, params, series, source, title }) {
     unit,
     source: source === 'geckoterminal' ? 'GeckoTerminal · Solana' : 'CoinGecko · USD',
     sourceKind: source,
-    xLabels: labelsFor(chartType, n),
-    series: [
-      {
-        label: seriesLabel(chartType, params),
-        color: source === 'geckoterminal' ? 'teal' : 'violet',
-        values: series,
-      },
-    ],
+    xLabels: data.xLabels,
+    series,
+    ...(data.frames ? { frames: data.frames } : {}),
+    ...(data.candles.length > 0 ? { candles: data.candles } : {}),
+    ...(data.bubbles.length > 0 ? { bubbles: data.bubbles } : {}),
+    insight,
   }
 }
 
@@ -262,9 +367,9 @@ function defaultTitle(chartType, params) {
     case 'candlestick':
       return `SOL/USDC pool OHLCV · ${params.timeframe}`
     case 'bar_race':
-      return `Solana memecoin market cap · ${params.days}d`
+      return `Solana market-cap race · ${params.days}d`
     case 'bubble':
-      return 'Solana movers · 7d'
+      return 'Solana movers · 24h'
     default:
       return `Solana ${params.metric === 'solana_dex_volume' ? 'DEX volume' : 'market cap'} · ${params.days}d`
   }
@@ -272,5 +377,34 @@ function defaultTitle(chartType, params) {
 
 function defaultCaption(insight) {
   const sign = insight.deltaPct >= 0 ? '+' : ''
-  return `Moved ${sign}${insight.deltaPct}% over the period (${insight.direction}); extreme ${insight.extreme}.`
+  const sharp = insight.sharpMove ? ' Sharp move detected.' : ''
+  return `Moved ${sign}${insight.deltaPct}% over the period (${insight.direction}).${sharp}`
+}
+
+function round(n, places) {
+  const f = 10 ** places
+  return Math.round(n * f) / f
+}
+
+function chartTypeForPrompt(prompt) {
+  const p = String(prompt ?? '').toLowerCase()
+  if (/candle|ohlcv|ohlc|pool/.test(p)) return 'candlestick'
+  if (/bubble|movers/.test(p)) return 'bubble'
+  if (/race|market cap|marketcap|compare/.test(p)) return 'bar_race'
+  return 'line'
+}
+
+function paramsForPrompt(prompt, chartType) {
+  const p = String(prompt ?? '').toLowerCase()
+  const days = /7|week/.test(p) ? 7 : /90|quarter/.test(p) ? 90 : /year|365/.test(p) ? 365 : 30
+  if (chartType === 'candlestick') {
+    return { poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', timeframe: '1h', limit: 48 }
+  }
+  if (chartType === 'bubble') {
+    return { coins: ['solana', 'bonk', 'dogwifcoin', 'jupiter-exchange-solana'], window: '7d' }
+  }
+  if (chartType === 'bar_race') {
+    return { coins: ['bonk', 'dogwifcoin', 'jupiter-exchange-solana'], days, metric: 'market_cap' }
+  }
+  return { metric: /dex|volume/.test(p) ? 'solana_dex_volume' : 'solana_market_cap', days }
 }

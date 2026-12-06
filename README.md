@@ -34,7 +34,7 @@ npm run server           # serves the built app + API + MCP on :8787
 Then open <http://localhost:5173> (dev) or <http://localhost:8787> (built).
 
 ```bash
-npm test                 # 73 tests, no live key needed
+npm test                 # stub test suite, no live key needed
 npm run build            # tsc --noEmit + vite build
 ```
 
@@ -42,6 +42,19 @@ npm run build            # tsc --noEmit + vite build
 source so the whole flow (chat → pipeline → chart → export → embed) is runnable. `/api/health`
 reports `dataMode: "demo"`. Add a real key and it switches to the authenticated CoinGecko MCP
 server automatically.
+
+## Try it yourself
+
+Open the chat and paste any of these exactly as a user would type them. Each one exercises a
+different chart type against live CoinGecko / GeckoTerminal data:
+
+1. **Line** — `Solana market cap over the last 90 days`
+2. **Candlestick** — `Show me SOL/USDC pool candles for the last two days`
+3. **Bubble clusters** — `Which Solana tokens are moving the most this week? Bubble chart please`
+
+With a key configured, the first uses CoinGecko market history, the second uses GeckoTerminal
+pool OHLCV, and the third uses GeckoTerminal's trending Solana pools. With no key the app uses
+clearly-labelled demo data so the flow is still testable.
 
 ## Architecture
 
@@ -65,16 +78,20 @@ server automatically.
 
 ## How CoinGecko API is used
 
-- All data and classification go through **CoinGecko's hosted MCP server**
-  (`COINGECKO_MCP_URL`, authenticated with the Analyst key). Tools are discovered once at boot
-  (`tools/list`) and cached; every request is a structured `tools/call` — the LLM never builds a
+- All data goes through **CoinGecko's hosted MCP server** (`COINGECKO_MCP_URL`, authenticated
+  with the Analyst key). Tools are discovered once at boot (`tools/list`) and cached. The hosted
+  server is in code mode (`search_docs` + `execute`), so `server/mcp/client.ts` turns each
+  validated chart request into a deterministic `run(client)` SDK snippet — never a prompt-built
   query string.
 - `server/mcp/client.ts` is the only network edge to CoinGecko. `server/pipeline/pipeline.ts`
-  maps a validated chart request to a data tool, then renders the result.
+  maps a validated chart request to a data tool, then renders the result. Line charts use
+  `coins.marketChart`, bar races compare several `marketChart` histories, candlesticks use
+  `onchain.networks.pools.ohlcv`, and bubbles use `onchain.networks.trendingPools`.
 - Data drives the product: prices, market caps, DEX volume, pool OHLCV and trending Solana pools.
-- Every chart/export/embed carries the required attribution line from
-  `server/pipeline/attribution.ts` (`Zimmer · Powered by CoinGecko API`, or
-  `Zimmer · Powered by GeckoTerminal` for on-chain charts).
+- Every chart/export/embed carries the required attribution from
+  `server/pipeline/attribution.ts`: the `Zimmer` wordmark plus the official
+  `Powered by CoinGecko` lockup, never both sources and never neither. The attribution surface is
+  always white so the lockup reads correctly.
 - With no key configured, a clearly-labelled demo source produces deterministic series so judges
   can run the app without credentials.
 
@@ -83,9 +100,14 @@ server automatically.
 - **On-chain market data:** candlestick and bubble charts read Solana DEX pools through
   GeckoTerminal endpoints exposed by the CoinGecko MCP server (`solana` network, pool OHLCV and
   trending pools). These charts are attributed to GeckoTerminal.
-- **Wallet + payments:** the app connects a Solana wallet (Phantom/Solflare) and the two-path
-  quota offers either “bring your own key” or “pay per chart with SOL”. Verified payments continue
-  generation; unverified requests hit the limit modal.
+- **Wallet sign-in:** Phantom/Solflare connect, then sign a one-time challenge. The server verifies
+  the Ed25519 signature and creates the account tied to that public key (no password, no fake
+  connect-only account).
+- **Payments + BYOK:** after 10 free charts the limit modal offers either an OpenRouter key
+  (used for that request only, never stored) or a SOL payment. Payment sends to
+  `PAYMENT_WALLET_ADDRESS`; `POST /api/payments/verify` fetches the transaction from
+  `SOLANA_RPC_URL` and checks the destination balance change, payer, success status and replay
+  before crediting a generation.
 - **Embeds:** exported GIF/MP4 and the iframe embed are the shareable artifact the chart becomes.
 
 ## Environment
@@ -105,6 +127,8 @@ Copy `.env.example` to `.env` and fill locally. Only placeholders are committed.
 | --- | --- |
 | `COINGECKO_API_KEY` | CoinGecko Analyst-plan key for the MCP server |
 | `COINGECKO_MCP_URL` | MCP endpoint (default `https://mcp.pro-api.coingecko.com/mcp`) |
-| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Intent gate + caption phrasing |
-| `SOLANA_RPC_URL` / `SOLANA_TREASURY_ADDRESS` | Payment verification |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Intent gate + caption phrasing (default `nvidia/nemotron-3.5-lightning:free`, $0) |
+| `SOLANA_RPC_URL` | Solana RPC used to read payment transactions |
+| `PAYMENT_WALLET_ADDRESS` | Destination public key checked by the payment flow |
+| `PAYMENT_PRICE_LAMPORTS` | Price per paid generation (default `10000000` = 0.01 SOL) |
 | `PORT` / `PUBLIC_BASE_URL` | Server port and the base URL used in embed snippets |

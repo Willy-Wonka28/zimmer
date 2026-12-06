@@ -1,13 +1,13 @@
 /**
  * CoinGecko hosted MCP client (JSON-RPC over HTTP / Streamable HTTP).
  *
- * - Authenticated with Zimmer's Analyst-plan key.
- * - Static discovery: `tools/list` fetched once at boot and cached.
- * - All data access is a structured `tools/call`; no query strings are built
- *   from LLM output anywhere.
+ * The hosted server runs in "code mode": it exposes `search_docs` + `execute`.
+ * `execute` runs a `run(client)` function against the official TypeScript SDK.
+ * We keep Zimmer's logical tool names (`get_coin_market_chart`, ...) and translate
+ * them into deterministic SDK snippets here — never into raw LLM query strings.
  *
  * When no real key is configured, `createDemoMcpClient` returns deterministic
- * stub series so the app and the stub test suite run end to end without a key.
+ * stub data so the app and the stub test suite run end to end without a key.
  */
 
 export function createCoinGeckoMcpClient({ url, apiKey, model = 'mcp', fetchImpl = fetch }) {
@@ -31,15 +31,25 @@ export function createCoinGeckoMcpClient({ url, apiKey, model = 'mcp', fetchImpl
     return payload?.result ?? payload
   }
 
+  async function discover() {
+    if (!discovered) discovered = await rpc('tools/list', {})
+    return discovered
+  }
+
   return {
     model,
     async discover() {
-      if (!discovered) discovered = await rpc('tools/list', {})
-      return discovered
+      return discover()
     },
     async call(tool, params) {
-      await this.discover()
-      return rpc('tools/call', { name: tool, arguments: params })
+      const listing = await discover()
+      const names = (listing?.tools ?? []).map((t) => t.name)
+      if (names.includes(tool)) return normalizeLegacy(tool, await rpc('tools/call', { name: tool, arguments: params }), params)
+      if (names.includes('execute')) {
+        const code = codeForTool(tool, params)
+        return normalizeExecute(tool, await rpc('tools/call', { name: 'execute', arguments: { code, intent: `Zimmer ${tool}` } }), params)
+      }
+      throw new Error(`CoinGecko MCP exposes none of ${tool}/execute`)
     },
   }
 }
@@ -59,6 +69,155 @@ function parseMaybeSse(text) {
   throw new Error('unparseable MCP response')
 }
 
+/** Deterministic snippets against the CoinGecko TypeScript SDK. */
+export function codeForTool(tool, params) {
+  switch (tool) {
+    case 'get_coin_market_chart':
+      return `async function run(client) {
+  const data = await client.coins.marketChart.get(${q('solana')}, { vs_currency: 'usd', days: ${q(String(params.days))} });
+  return { market_caps: data.market_caps, total_volumes: data.total_volumes };
+}`
+    case 'get_coins_market_chart':
+      return `async function run(client) {
+  const ids = ${JSON.stringify(params.coins)};
+  const out = [];
+  for (const id of ids) {
+    const data = await client.coins.marketChart.get(id, { vs_currency: 'usd', days: ${q(String(params.days))} });
+    out.push({ id, market_caps: data.market_caps });
+  }
+  return { series: out };
+}`
+    case 'get_trending_pools':
+      return `async function run(client) {
+  const res = await client.onchain.networks.trendingPools.getNetwork('solana', { include: 'base_token' });
+  return { pools: res.data };
+}`
+    case 'get_pool_ohlcv': {
+      const timeframe = params.timeframe === '1d' ? 'day' : 'hour'
+      const aggregate = params.timeframe === '4h' ? '4' : '1'
+      return `async function run(client) {
+  const res = await client.onchain.networks.pools.ohlcv.getTimeframe(${q(timeframe)}, {
+    network: 'solana',
+    pool_address: ${q(params.poolAddress)},
+    aggregate: ${q(aggregate)},
+    limit: ${Number(params.limit)},
+    currency: 'usd'
+  });
+  return { ohlcv: res.data.attributes.ohlcv_list, meta: res.meta };
+}`
+    }
+    default:
+      throw new Error(`No live CoinGecko mapping for ${tool}`)
+  }
+}
+
+function normalizeExecute(tool, result, params) {
+  const payload = parseContent(result)
+  switch (tool) {
+    case 'get_coin_market_chart': {
+      const metric = params.metric === 'solana_dex_volume' ? 'total_volumes' : 'market_caps'
+      const points = toPairs(payload?.[metric] ?? [])
+      return { series: points.map((p) => p[1]), xLabels: points.map((p) => labelFromTs(p[0])) }
+    }
+    case 'get_coins_market_chart': {
+      const rows = Array.isArray(payload?.series) ? payload.series : []
+      const normalized = rows
+        .map((row, i) => ({
+          label: displayCoin(row.id),
+          color: ['violet', 'teal', 'pink', 'blue'][i % 4],
+          values: toPairs(row.market_caps).map((p) => p[1]),
+          timestamps: toPairs(row.market_caps).map((p) => p[0]),
+        }))
+        .filter((row) => row.values.length > 1)
+      return {
+        series: normalized[0]?.values ?? [],
+        seriesList: normalized,
+        xLabels: normalized[0]?.timestamps.map(labelFromTs) ?? [],
+      }
+    }
+    case 'get_trending_pools': {
+      const pools = Array.isArray(payload?.pools) ? payload.pools : []
+      const bubbles = pools
+        .map((pool, i) => {
+          const a = pool?.attributes ?? pool
+          const label = a?.base_token?.symbol ?? a?.name?.split(' / ')[0] ?? `Pool ${i + 1}`
+          return {
+            label: String(label).toUpperCase(),
+            x: Number(a?.price_change_percentage?.h24 ?? 0),
+            y: Number(a?.volume_usd?.h24 ?? 0),
+            r: Number(a?.market_cap_usd ?? a?.reserve_in_usd ?? 0),
+            color: ['teal', 'violet', 'pink', 'blue'][i % 4],
+          }
+        })
+        .filter((b) => Number.isFinite(b.x) && Number.isFinite(b.y))
+      return { series: bubbles.map((b) => b.y), bubbles }
+    }
+    case 'get_pool_ohlcv': {
+      const rows = Array.isArray(payload?.ohlcv) ? payload.ohlcv : []
+      const candles = rows
+        .map((row) => ({ t: row[0], o: row[1], h: row[2], l: row[3], c: row[4], v: row[5] }))
+        .filter((c) => [c.o, c.h, c.l, c.c].every(Number.isFinite))
+      return {
+        series: candles.map((c) => c.c),
+        candles,
+        xLabels: candles.map((c) => labelFromTs(c.t, true)),
+        meta: payload?.meta,
+      }
+    }
+    default:
+      return payload
+  }
+}
+
+function normalizeLegacy(tool, result, params) {
+  const payload = parseContent(result)
+  if (payload?.series || payload?.prices) return payload
+  return normalizeExecute(tool, result, params)
+}
+
+function parseContent(result) {
+  if (result?.isError) {
+    const text = result?.content?.[0]?.text ?? 'CoinGecko MCP execute failed'
+    throw new Error(text)
+  }
+  const text = result?.content?.find?.((c) => c.type === 'text')?.text
+  if (!text) return result
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new Error('CoinGecko MCP returned non-JSON data')
+  }
+}
+
+function toPairs(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [Number(p?.t), Number(p?.v ?? p?.value)]))
+    .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
+}
+
+function labelFromTs(ts, hours = false) {
+  const d = new Date(Number(ts))
+  if (Number.isNaN(d.getTime())) return String(ts)
+  if (hours) {
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+  }
+  return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
+}
+
+function displayCoin(id) {
+  return String(id)
+    .replace('jupiter-exchange-solana', 'JUP')
+    .replace('dogwifcoin', 'WIF')
+    .replace('bonk', 'BONK')
+    .replace('solana', 'SOL')
+    .toUpperCase()
+}
+
+function q(s) {
+  return JSON.stringify(String(s))
+}
+
 /** Deterministic demo data source — used when no CoinGecko key is configured. */
 export function createDemoMcpClient() {
   return {
@@ -67,28 +226,71 @@ export function createDemoMcpClient() {
       return { tools: [] }
     },
     async call(tool, params) {
-      const n = tool === 'get_pool_ohlcv' ? Math.min(params.limit ?? 48, 120) : toolDependentLength(tool, params)
       const seed = hash(`${tool}:${JSON.stringify(params)}`)
-      return { series: walk(seed, n), tool, params }
+      if (tool === 'get_pool_ohlcv') {
+        const n = Math.min(params.limit ?? 48, 120)
+        const closes = walk(seed, n)
+        const candles = closes.map((c, i) => {
+          const o = i === 0 ? c * 0.995 : closes[i - 1]
+          return {
+            t: Date.now() - (n - i) * 3_600_000,
+            o,
+            c,
+            h: Math.max(o, c) * (1 + (0.004 + ((seed + i) % 5) * 0.002)),
+            l: Math.min(o, c) * (1 - (0.004 + ((seed + i) % 3) * 0.002)),
+            v: 1000 + ((seed + i * 37) % 9000),
+          }
+        })
+        return {
+          series: closes,
+          candles,
+          xLabels: candles.map((c) => labelFromTs(c.t, true)),
+        }
+      }
+      if (tool === 'get_coins_market_chart') {
+        const coins = Array.isArray(params.coins) ? params.coins : ['bonk', 'dogwifcoin', 'jupiter-exchange-solana']
+        const n = Math.min(params.days ?? 30, 90)
+        const seriesList = coins.map((id, i) => ({
+          label: displayCoin(id),
+          color: ['violet', 'teal', 'pink', 'blue'][i % 4],
+          values: walk(seed + i * 97, n, 100 - i * 12),
+        }))
+        return { series: seriesList[0].values, seriesList, xLabels: labelsFromNow(n) }
+      }
+      if (tool === 'get_trending_pools') {
+        const n = 12
+        const bubbles = Array.from({ length: n }, (_, i) => ({
+          label: ['SOL', 'BONK', 'WIF', 'JUP', 'JTO', 'PYTH', 'RAY', 'ORCA', 'MNDE', 'SAMO', 'WEN', 'POPCAT'][i],
+          x: ((hash(`${seed}:${i}`) % 4000) - 1600) / 100,
+          y: 1e5 + (hash(`${seed}:y${i}`) % 500) * 1e5,
+          r: 1e7 + (hash(`${seed}:r${i}`) % 800) * 1e7,
+          color: ['teal', 'violet', 'pink', 'blue'][i % 4],
+        }))
+        return { series: bubbles.map((b) => b.y), bubbles }
+      }
+      const n = Math.min(params.days ?? 30, 90)
+      return { series: walk(seed, n) }
     },
   }
 }
 
-function toolDependentLength(tool, params) {
-  if (tool === 'get_coin_market_chart') return Math.min(params.days ?? 30, 90)
-  if (tool === 'get_global_market_data') return Math.min(params.days ?? 30, 90)
-  if (tool === 'get_trending_pools') return 24
-  return 30
+function labelsFromNow(n) {
+  const end = new Date()
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(end)
+    d.setDate(end.getDate() - (n - 1 - i))
+    return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
+  })
 }
 
-function walk(seed, n) {
+function walk(seed, n, start = 100) {
   let s = seed % 233280 || 7
   const rand = () => {
     s = (s * 9301 + 49297) % 233280
     return s / 233280
   }
   const out = []
-  let v = 40 + rand() * 60
+  let v = start + rand() * 20
   for (let i = 0; i < n; i++) {
     v = Math.max(v * (1 + (rand() - 0.48) * 0.12), 1)
     out.push(Number(v.toFixed(2)))

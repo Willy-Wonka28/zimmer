@@ -1,25 +1,15 @@
 import React from 'react'
 
-/** Per-character wordmark. On hover each character gets a moving gradient border strip. */
+/** Frosted-glass wordmark: a translucent glass face over a soft depth layer. */
 export function Wordmark({ className = '', text = 'Zimmer' }: { className?: string; text?: string }) {
   return (
-    <span className={`wordmark ${className}`} aria-label={text} role="img">
-      {[...text].map((ch, i) => (
-        <span
-          key={`${ch}-${i}`}
-          className="wordmark-char"
-          aria-hidden
-          style={
-            {
-              // Every character moves its strip differently.
-              '--char-delay': `${(i * 0.13) % 0.9}s`,
-              '--char-dur': `${2.1 + (i % 4) * 0.35}s`,
-            } as React.CSSProperties
-          }
-        >
-          {ch}
-        </span>
-      ))}
+    <span className={`glass-word select-none ${className}`} aria-label={text} role="img">
+      <span className="glass-depth" aria-hidden>
+        {text}
+      </span>
+      <span className="glass-face" aria-hidden>
+        {text}
+      </span>
     </span>
   )
 }

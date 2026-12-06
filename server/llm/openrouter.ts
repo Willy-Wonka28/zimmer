@@ -18,12 +18,25 @@ Return ONLY JSON: {"answerable": boolean, "tool": string|null, "reason": string}
 
 const SYSTEM_CAPTION = `You are Zimmer's chart caption writer. You are given a handful of already-computed numbers. Write ONE short sentence (max 22 words) that explains what they mean. Use only the numbers provided. Never invent or recalculate a number. No financial advice.`
 
-export function createLlm({ apiKey, model, fetchImpl = fetch, baseUrl = 'https://openrouter.ai/api/v1' }) {
+/** A user-supplied OpenRouter key. Never persisted or logged. */
+export function isPlausibleUserKey(value) {
+  if (typeof value !== 'string') return false
+  const key = value.trim()
+  return key.length >= 20 && key.length <= 256 && /^sk-(or-)?[A-Za-z0-9_-]+$/.test(key)
+}
+
+export function createLlm({
+  apiKey,
+  model,
+  fallbackModel = 'openrouter/free',
+  fetchImpl = fetch,
+  baseUrl = 'https://openrouter.ai/api/v1',
+}) {
   if (!apiKey) {
     return { enabled: false, classify: undefined, phrase: undefined }
   }
 
-  async function chat(messages, { json = false, maxTokens = 200 } = {}) {
+  async function request(currentModel, messages, { json = false, maxTokens = 200 } = {}) {
     const res = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -33,18 +46,34 @@ export function createLlm({ apiKey, model, fetchImpl = fetch, baseUrl = 'https:/
         'X-Title': 'Zimmer',
       },
       body: JSON.stringify({
-        model,
+        model: currentModel,
         messages,
         temperature: 0.2,
         max_tokens: maxTokens,
         ...(json ? { response_format: { type: 'json_object' } } : {}),
       }),
     })
-    if (!res.ok) throw new Error(`OpenRouter HTTP ${res.status}`)
+    if (!res.ok) {
+      const err: any = new Error(`OpenRouter HTTP ${res.status}`)
+      err.status = res.status
+      throw err
+    }
     const data: any = await res.json()
     const content = data?.choices?.[0]?.message?.content
     if (typeof content !== 'string') throw new Error('OpenRouter returned no content')
     return content.trim()
+  }
+
+  async function chat(messages, opts = {}) {
+    try {
+      return await request(model, messages, opts)
+    } catch (err) {
+      // A model can be renamed/retired. Fall back to OpenRouter's free router once.
+      if (fallbackModel && fallbackModel !== model && [400, 404, 429].includes(err?.status)) {
+        return request(fallbackModel, messages, opts)
+      }
+      throw err
+    }
   }
 
   return {

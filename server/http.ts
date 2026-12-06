@@ -8,10 +8,12 @@ import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { createPipeline } from './pipeline/pipeline.ts'
-import { createAccountStore } from './pipeline/quota.ts'
+import { createAccountStore, FREE_LIMIT } from './pipeline/quota.ts'
 import { createMcpServer } from './mcp/server.ts'
 import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
-import { createLlm } from './llm/openrouter.ts'
+import { createLlm, isPlausibleUserKey } from './llm/openrouter.ts'
+import { createWalletAuth } from './wallet-auth.ts'
+import { createSolanaPaymentVerifier } from './payments/solana.ts'
 import { loadConfig, hasRealKey } from './config.ts'
 
 const DIST = fileURLToPath(new URL('../app/dist/', import.meta.url))
@@ -23,6 +25,7 @@ const MIME = {
   '.png': 'image/png',
   '.gif': 'image/gif',
   '.mp4': 'video/mp4',
+  '.avif': 'image/avif',
   '.json': 'application/json; charset=utf-8',
   '.woff2': 'font/woff2',
 }
@@ -38,10 +41,26 @@ export function createApp(opts: any = {}) {
     (hasRealKey(config.coingeckoApiKey)
       ? createCoinGeckoMcpClient({ url: config.coingeckoMcpUrl, apiKey: config.coingeckoApiKey })
       : createDemoMcpClient())
+  const store = opts.store ?? createAccountStore()
   const pipeline =
     opts.pipeline ??
-    createPipeline({ mcpClient, llm, store: createAccountStore(), publicBaseUrl: config.publicBaseUrl })
+    createPipeline({
+      mcpClient,
+      llm,
+      store,
+      publicBaseUrl: config.publicBaseUrl,
+      // Payment is only "verified" when a real on-chain payment credited this account.
+      verifyPayment: (wallet) => store.get(wallet).paymentCredits > 0,
+    })
   const mcp = createMcpServer(pipeline)
+  const walletAuth = opts.walletAuth ?? createWalletAuth({ store: pipeline.store })
+  const payments =
+    opts.payments ??
+    createSolanaPaymentVerifier({
+      rpcUrl: config.solanaRpcUrl,
+      destination: config.paymentWalletAddress ?? config.treasuryAddress ?? '',
+      priceLamports: config.paymentPriceLamports ?? 10_000_000,
+    })
 
   /** Finished artifacts, keyed by chart id (in-memory for the demo). */
   const artifacts = new Map()
@@ -57,7 +76,80 @@ export function createApp(opts: any = {}) {
           dataMode: mcpClient.model ?? 'unknown',
           llm: llm.enabled ? 'openrouter' : 'heuristic',
           coingeckoKey: hasRealKey(config.coingeckoApiKey),
+          freeLimit: FREE_LIMIT,
+          paymentConfigured: Boolean(payments.destination),
         })
+      }
+
+      if (url.pathname === '/api/quota' && req.method === 'GET') {
+        const wallet = String(url.searchParams.get('wallet') ?? 'guest-wallet')
+        const account = pipeline.store.get(wallet)
+        const used = account.generationsUsed
+        return json(res, 200, {
+          ok: true,
+          wallet,
+          used,
+          remaining: Math.max(0, FREE_LIMIT - used),
+          freeLimit: FREE_LIMIT,
+          paymentCredits: account.paymentCredits,
+          byok: account.byok,
+        })
+      }
+
+      if (url.pathname === '/api/auth/challenge' && req.method === 'POST') {
+        const body = await readJson(req)
+        try {
+          return json(res, 200, { ok: true, ...walletAuth.challenge(String(body.wallet ?? '')) })
+        } catch (err) {
+          return json(res, 400, { ok: false, error: err?.message ?? 'could not create challenge' })
+        }
+      }
+
+      if (url.pathname === '/api/auth/verify' && req.method === 'POST') {
+        const body = await readJson(req)
+        try {
+          const result = walletAuth.verify({
+            wallet: String(body.wallet ?? ''),
+            message: String(body.message ?? ''),
+            signature: String(body.signature ?? ''),
+          })
+          return json(res, 200, {
+            ok: true,
+            wallet: result.wallet,
+            account: result.account,
+            freeLimit: FREE_LIMIT,
+            remaining: Math.max(0, FREE_LIMIT - result.account.generationsUsed),
+          })
+        } catch (err) {
+          return json(res, 401, { ok: false, error: err?.message ?? 'wallet sign-in failed' })
+        }
+      }
+
+      if (url.pathname === '/api/payments/info' && req.method === 'GET') {
+        return json(res, 200, {
+          ok: true,
+          network: 'solana',
+          address: payments.destination || null,
+          priceLamports: payments.priceLamports,
+          configured: Boolean(payments.destination),
+        })
+      }
+
+      if (url.pathname === '/api/payments/verify' && req.method === 'POST') {
+        const body = await readJson(req)
+        const wallet = String(body.wallet ?? '')
+        try {
+          const payment = await payments.verify({ wallet, signature: String(body.signature ?? '') })
+          const account = pipeline.store.addPaymentCredits(wallet, 1)
+          return json(res, 200, {
+            ok: true,
+            ...payment,
+            paymentCredits: account.paymentCredits,
+            remaining: Math.max(0, FREE_LIMIT - account.generationsUsed),
+          })
+        } catch (err) {
+          return json(res, 402, { ok: false, error: err?.message ?? 'payment could not be verified' })
+        }
       }
 
       if (url.pathname === '/api/chat' && req.method === 'POST') {
@@ -65,14 +157,28 @@ export function createApp(opts: any = {}) {
         const prompt = String(body.prompt ?? '').trim()
         if (!prompt) return json(res, 400, { ok: false, kind: 'invalid', errors: ['prompt is required'] })
 
+        const wallet = String(body.wallet || 'guest-wallet')
+        const userKey = typeof body.userKey === 'string' ? body.userKey.trim() : ''
+        if (userKey && !isPlausibleUserKey(userKey)) {
+          return json(res, 400, {
+            ok: false,
+            kind: 'invalid',
+            errors: ['That does not look like an OpenRouter API key.'],
+          })
+        }
+        // BYOK is used for this request only and never stored or logged.
+        const requestLlm = userKey
+          ? createLlm({ apiKey: userKey, model: config.openrouterModel })
+          : undefined
+
         const result = await pipeline.run({
           prompt,
-          wallet: String(body.wallet || 'guest-wallet'),
-          hasUserKey: Boolean(body.hasUserKey),
-          paymentVerified: Boolean(body.paymentVerified),
+          wallet,
+          hasUserKey: Boolean(userKey),
           chartType: body.chartType,
           params: body.params,
           surface: 'web',
+          llm: requestLlm,
         })
 
         if (result.ok && result.kind === 'chart') {
@@ -131,7 +237,7 @@ export function createApp(opts: any = {}) {
     }
   })
 
-  return { server, pipeline, mcp, mcpClient, llm, artifacts, config }
+  return { server, pipeline, mcp, mcpClient, llm, artifacts, config, store, walletAuth, payments }
 }
 
 async function handleMcp(mcp: any, rpc: any, wallet: string) {
@@ -156,7 +262,6 @@ async function handleMcp(mcp: any, rpc: any, wallet: string) {
       const result = await mcp.callTool(name, args, {
         wallet,
         hasUserKey: Boolean(args?.hasUserKey),
-        paymentVerified: Boolean(args?.paymentVerified),
       })
       return { jsonrpc: '2.0', id, result }
     }
@@ -172,10 +277,10 @@ function embedHtml(artifact, config) {
 <title>${escapeHtml(artifact.chart.title)} · Zimmer</title>
 <style>body{margin:0;background:#fcfbfc;font-family:system-ui,sans-serif;color:#0e1116;display:flex;flex-direction:column;min-height:100vh}
 main{flex:1;display:grid;place-items:center;padding:16px}img{max-width:100%;border-radius:12px;border:1px solid #e7e6ec}
-footer{padding:8px 14px;border-top:1px solid #e7e6ec;background:#fff}footer a{color:#8a91a0;font-size:12px;text-decoration:none;display:inline-flex;gap:6px;align-items:center}
-footer a:hover{color:#0e1116}</style></head>
+footer{padding:10px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;justify-content:flex-end}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
+footer a:hover{color:#0e1116}footer .zimmer{font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1;color:#0e1116}footer img{height:45px;width:auto}</style></head>
 <body><main><img src="/api/charts/${encodeURIComponent(artifact.chart.id)}/export?format=gif" alt="${escapeHtml(artifact.chart.title)}"></main>
-<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><img src="${a.logo.src}" width="13" height="13" alt="">${a.text}</a></footer>
+<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><span class="zimmer">Zimmer</span><span>;</span><img src="${a.logo.src}" alt="Powered by CoinGecko"></a></footer>
 </body></html>`
 }
 

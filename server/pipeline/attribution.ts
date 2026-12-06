@@ -8,24 +8,24 @@
 const ATTRIBUTION = {
   coingecko: {
     source: 'coingecko',
-    text: 'Zimmer . Powered by CoinGecko API',
+    text: 'Zimmer; Powered by CoinGecko',
     href: 'https://www.coingecko.com/en/api',
     logo: {
-      src: '/brand/coingecko.svg',
-      alt: 'CoinGecko',
-      width: 16,
-      height: 16,
+      src: '/brand/powered-by-coingecko.avif',
+      alt: 'Powered by CoinGecko',
+      width: 276,
+      height: 48,
     },
   },
   geckoterminal: {
     source: 'geckoterminal',
-    text: 'Zimmer . Powered by GeckoTerminal',
+    text: 'Zimmer; Powered by GeckoTerminal',
     href: 'https://www.geckoterminal.com',
     logo: {
-      src: '/brand/geckoterminal.svg',
-      alt: 'GeckoTerminal',
-      width: 16,
-      height: 16,
+      src: '/brand/powered-by-coingecko.avif',
+      alt: 'Powered by CoinGecko',
+      width: 276,
+      height: 48,
     },
   },
 }
@@ -68,7 +68,7 @@ export function attributionFooter(flag) {
 
 /** Validate that a rendered artifact carries exactly one correct attribution. */
 export function assertSingleAttribution(html) {
-  const hasCg = html.includes('Powered by CoinGecko API')
+  const hasCg = html.includes('Powered by CoinGecko')
   const hasGt = html.includes('Powered by GeckoTerminal')
   if (hasCg === hasGt) {
     throw new Error('artifact must carry exactly one attribution, never both or neither')
