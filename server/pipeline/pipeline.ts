@@ -37,7 +37,7 @@ export function createPipeline(deps) {
     store,
     /**
      * @param {{ prompt:string, wallet:string, chartType?:string, params?:object,
-     *   hasUserKey?:boolean, paymentVerified?:boolean, surface?:'web'|'mcp',
+     *   paymentVerified?:boolean, surface?:'web'|'mcp',
      *   llm?:any, title?:string }} req
      */
     async run(req) {
@@ -66,7 +66,6 @@ export function createPipeline(deps) {
       const quota = decideQuota({
         generationsUsed: generation,
         freeLimit,
-        hasUserKey: Boolean(req.hasUserKey),
         paymentVerified,
       })
       if (!quota.allowed) {
@@ -98,7 +97,7 @@ export function createPipeline(deps) {
         caption =
           typeof llm?.phrase === 'function' ? await llm.phrase(captionPrompt) : defaultCaption(insight)
       } catch {
-        // A user-supplied key can fail/expire; the computed caption is always safe.
+        // An LLM call can fail or be rate limited; the computed caption is always safe.
         caption = defaultCaption(insight)
       }
 

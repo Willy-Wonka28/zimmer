@@ -1,9 +1,8 @@
 /**
  * Hosted MCP server front door. Exposes the SAME tool definitions as the
  * website chat API (imported from mcp/tools.ts) and delegates to the one
- * shared pipeline. Calling agents bring their own LLM key on their host; Zimmer
- * only authenticates the Zimmer account tied to the connection and applies the
- * same quota logic.
+ * shared pipeline. Zimmer authenticates the account tied to the connection and
+ * applies the same quota logic for both front doors.
  */
 import { zimmerToolDefinitions } from './tools.ts'
 
@@ -36,7 +35,6 @@ export function createMcpServer(pipeline: any) {
         chartType: args?.chart_type,
         params: args?.params,
         title: args?.title,
-        hasUserKey: Boolean(auth.hasUserKey),
         paymentVerified: Boolean(auth.paymentVerified),
         surface: 'mcp',
       })

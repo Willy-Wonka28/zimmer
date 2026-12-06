@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Key, Lock, Wallet, Xmark } from 'iconoir-react'
+import { Lock, Wallet } from 'iconoir-react'
 
 import { ChartCard } from '../components/ChartCard'
 import { Wordmark } from '../components/Wordmark'
@@ -39,7 +39,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   const [left, setLeft] = useState(FREE_LIMIT)
   const [used, setUsed] = useState(0)
   const [credits, setCredits] = useState(0)
-  const [userKey, setUserKey] = useState<string | null>(null)
   const [modal, setModal] = useState(false)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
@@ -48,8 +47,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   const accountId = useRef(deviceWallet())
 
   const outOfFree = left <= 0
-  const hasKey = Boolean(userKey)
-  const limited = outOfFree && !hasKey && credits <= 0
+  const limited = outOfFree && credits <= 0
 
   useEffect(() => {
     setMessages(state === 'empty' ? [] : SEED_THREAD)
@@ -108,7 +106,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   async function send(text: string) {
     const prompt = text.trim()
     if (!prompt || busy) return
-    if (outOfFree && !hasKey && credits <= 0) {
+    if (outOfFree && credits <= 0) {
       setModal(true)
       return
     }
@@ -134,7 +132,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
     let showModal = false
 
     try {
-      const res = await requestChart(prompt, account, userKey)
+      const res = await requestChart(prompt, account)
       if (res.kind === 'limit') {
         showModal = true
         reply = { text: 'You have used your 10 free charts. Choose an option to keep charting.' }
@@ -192,20 +190,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
 
         <div className="ml-auto flex min-w-0 items-center gap-2">
           <UsageRing used={used} total={FREE_LIMIT} compact />
-
-          {hasKey && (
-            <span className="hidden items-center gap-1.5 rounded-lg bg-teal-soft px-2.5 py-1.5 text-[11.5px] font-medium text-teal sm:flex">
-              <Key className="h-3 w-3" />
-              Own key
-              <button
-                onClick={() => setUserKey(null)}
-                className="ml-0.5 text-teal/70 hover:text-teal"
-                aria-label="Stop using your key"
-              >
-                <Xmark className="h-3 w-3" />
-              </button>
-            </span>
-          )}
 
           {wallet.connected ? (
             <span className="hidden items-center gap-2 rounded-lg bg-blue-soft px-3 py-1.5 text-[12.5px] font-medium text-blue md:flex">
@@ -303,7 +287,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold">You've used your 10 free charts</p>
                   <p className="mt-0.5 text-[14px] text-muted">
-                    Bring your own key, or pay per chart with Solana.
+                    Pay per chart with Solana to keep going.
                     {credits > 0 ? ` ${credits} paid credit${credits === 1 ? '' : 's'} ready.` : ''}
                   </p>
                 </div>
@@ -334,7 +318,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         open={modal}
         onClose={() => setModal(false)}
         wallet={wallet}
-        onSubmitKey={(key) => setUserKey(key)}
         onVerified={() => {
           setCredits((c) => c + 1)
         }}

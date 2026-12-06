@@ -29,7 +29,6 @@ export type QuotaInfo = {
   remaining: number
   freeLimit: number
   paymentCredits: number
-  byok: boolean
 }
 
 export type PaymentInfo = {
@@ -39,15 +38,11 @@ export type PaymentInfo = {
   configured: boolean
 }
 
-export async function requestChart(
-  prompt: string,
-  wallet: string,
-  userKey?: string | null,
-): Promise<ChatResponse> {
+export async function requestChart(prompt: string, wallet: string): Promise<ChatResponse> {
   const res = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ prompt, wallet, userKey: userKey || undefined }),
+    body: JSON.stringify({ prompt, wallet }),
   })
   const body = (await res.json()) as ChatResponse
   if (!res.ok && body.kind !== 'invalid' && body.kind !== 'limit') {

@@ -18,54 +18,6 @@ Return ONLY JSON: {"answerable": boolean, "tool": string|null, "reason": string}
 
 const SYSTEM_CAPTION = `You are Zimmer's chart caption writer. You are given a handful of already-computed numbers. Write ONE short sentence (max 22 words) that explains what they mean. Use only the numbers provided. Never invent or recalculate a number. No financial advice.`
 
-/** A user-supplied OpenRouter key. Never persisted or logged. */
-export function isPlausibleUserKey(value) {
-  if (typeof value !== 'string') return false
-  const key = value.trim()
-  if (key.length < 20 || key.length > 256) return false
-  // Reject keys from other providers early so the error is useful.
-  if (/^sk-(ant|proj)-/i.test(key)) return false
-  return /^sk-(or-)?[A-Za-z0-9_-]+$/.test(key)
-}
-
-/**
- * Ask OpenRouter whether a user key is real. Shape checks cannot tell an
- * OpenRouter key from another provider's key, and a bad key must never grant
- * the BYOK payment bypass. Raw keys are never stored or logged.
- */
-export async function verifyUserKey({
-  apiKey,
-  fetchImpl = fetch,
-  baseUrl = 'https://openrouter.ai/api/v1',
-}: {
-  apiKey: string
-  fetchImpl?: typeof fetch
-  baseUrl?: string
-}) {
-  if (!isPlausibleUserKey(apiKey)) {
-    return {
-      ok: false,
-      error: 'That is not a valid OpenRouter key. Paste an OpenRouter key starting with sk-or-.',
-    }
-  }
-  let res: Response
-  try {
-    res = await fetchImpl(`${baseUrl}/key`, {
-      method: 'GET',
-      headers: { authorization: `Bearer ${apiKey.trim()}` },
-    })
-  } catch {
-    return { ok: false, error: 'OpenRouter could not be reached to verify that key. Try again.' }
-  }
-  if (res.status === 401 || res.status === 403) {
-    return { ok: false, error: 'OpenRouter rejected that key. Use an OpenRouter key, not a key from another provider.' }
-  }
-  if (!res.ok) {
-    return { ok: false, error: `OpenRouter could not verify that key (HTTP ${res.status}).` }
-  }
-  return { ok: true }
-}
-
 export function createLlm({
   apiKey,
   model,

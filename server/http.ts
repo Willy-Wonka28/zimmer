@@ -11,7 +11,7 @@ import { createPipeline } from './pipeline/pipeline.ts'
 import { createAccountStore, FREE_LIMIT } from './pipeline/quota.ts'
 import { createMcpServer } from './mcp/server.ts'
 import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
-import { createLlm, isPlausibleUserKey, verifyUserKey } from './llm/openrouter.ts'
+import { createLlm } from './llm/openrouter.ts'
 import { createWalletAuth } from './wallet-auth.ts'
 import { createSolanaPaymentVerifier } from './payments/solana.ts'
 import { loadConfig, hasRealKey } from './config.ts'
@@ -54,7 +54,6 @@ export function createApp(opts: any = {}) {
     })
   const mcp = createMcpServer(pipeline)
   const walletAuth = opts.walletAuth ?? createWalletAuth({ store: pipeline.store })
-  const checkUserKey = opts.verifyUserKey ?? ((key: string) => verifyUserKey({ apiKey: key }))
   const payments =
     opts.payments ??
     createSolanaPaymentVerifier({
@@ -93,7 +92,6 @@ export function createApp(opts: any = {}) {
           remaining: Math.max(0, FREE_LIMIT - used),
           freeLimit: FREE_LIMIT,
           paymentCredits: account.paymentCredits,
-          byok: account.byok,
         })
       }
 
@@ -159,38 +157,13 @@ export function createApp(opts: any = {}) {
         if (!prompt) return json(res, 400, { ok: false, kind: 'invalid', errors: ['prompt is required'] })
 
         const wallet = String(body.wallet || 'guest-wallet')
-        const userKey = typeof body.userKey === 'string' ? body.userKey.trim() : ''
-        if (userKey && !isPlausibleUserKey(userKey)) {
-          return json(res, 400, {
-            ok: false,
-            kind: 'invalid',
-            errors: ['That is not a valid OpenRouter key. Paste an OpenRouter key starting with sk-or-.'],
-          })
-        }
-        if (userKey) {
-          // Never let an unverified key unlock the BYOK payment bypass.
-          const check = await checkUserKey(userKey)
-          if (!check.ok) {
-            return json(res, 400, {
-              ok: false,
-              kind: 'invalid',
-              errors: [check.error || 'OpenRouter rejected that key.'],
-            })
-          }
-        }
-        // BYOK is used for this request only and never stored or logged.
-        const requestLlm = userKey
-          ? createLlm({ apiKey: userKey, model: config.openrouterModel })
-          : undefined
 
         const result = await pipeline.run({
           prompt,
           wallet,
-          hasUserKey: Boolean(userKey),
           chartType: body.chartType,
           params: body.params,
           surface: 'web',
-          llm: requestLlm,
         })
 
         if (result.ok && result.kind === 'chart') {
@@ -273,7 +246,6 @@ async function handleMcp(mcp: any, rpc: any, wallet: string) {
       const { name, arguments: args } = rpc.params ?? {}
       const result = await mcp.callTool(name, args, {
         wallet,
-        hasUserKey: Boolean(args?.hasUserKey),
       })
       return { jsonrpc: '2.0', id, result }
     }

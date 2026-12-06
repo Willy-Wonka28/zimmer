@@ -1,18 +1,16 @@
 /**
- * Per-account quota + two-path limit flow.
+ * Per-account quota.
  *
  * Account identity = connected Solana wallet. First `freeLimit` (10) chart
- * generations run on Zimmer's own free-credit model, no key required. Past that:
- *   (a) user-supplied LLM key -> use it, bypass payment entirely (byok)
- *   (b) no key + verified Solana payment -> continue on Zimmer's model (paid)
- *   (c) neither -> reject / limit-hit modal
+ * generations are free. Past that:
+ *   (a) verified Solana payment -> continue on Zimmer's model (paid)
+ *   (b) no payment -> reject / limit-hit modal
  */
 
 export const FREE_LIMIT = 10
 
 export const QUOTA_DECISIONS = {
   FREE: 'zimmer-free',
-  BYOK: 'byok',
   PAID: 'zimmer-paid',
   REJECT: 'reject',
 }
@@ -21,11 +19,10 @@ export const QUOTA_DECISIONS = {
  * @param {{
  *   generationsUsed: number,
  *   freeLimit?: number,
- *   hasUserKey?: boolean,
  *   paymentVerified?: boolean,
  * }} input
  */
-export function decideQuota({ generationsUsed, freeLimit = FREE_LIMIT, hasUserKey = false, paymentVerified = false }) {
+export function decideQuota({ generationsUsed, freeLimit = FREE_LIMIT, paymentVerified = false }) {
   if (!Number.isInteger(generationsUsed) || generationsUsed < 0) {
     throw new Error('generationsUsed must be a non-negative integer')
   }
@@ -43,24 +40,13 @@ export function decideQuota({ generationsUsed, freeLimit = FREE_LIMIT, hasUserKe
     }
   }
 
-  // Key-present bypasses payment entirely.
-  if (hasUserKey) {
-    return {
-      decision: QUOTA_DECISIONS.BYOK,
-      allowed: true,
-      model: 'user-supplied',
-      showPaymentModal: false,
-      reason: 'user key present — payment bypassed',
-    }
-  }
-
   if (paymentVerified) {
     return {
       decision: QUOTA_DECISIONS.PAID,
       allowed: true,
       model: 'zimmer',
       showPaymentModal: false,
-      reason: 'verified Solana payment — continue on Zimmer model',
+      reason: 'verified Solana payment - continue on Zimmer model',
     }
   }
 
@@ -69,7 +55,7 @@ export function decideQuota({ generationsUsed, freeLimit = FREE_LIMIT, hasUserKe
     allowed: false,
     model: null,
     showPaymentModal: true,
-    reason: 'free tier exhausted; no key and no verified payment',
+    reason: 'free tier exhausted; no verified payment',
   }
 }
 
@@ -81,7 +67,6 @@ export function createAccountStore(initial: Record<string, any> = {}) {
     wallet,
     generationsUsed: Number.isInteger(value.generationsUsed) ? value.generationsUsed : 0,
     paymentCredits: Number.isInteger(value.paymentCredits) ? value.paymentCredits : 0,
-    byok: value.byok === true,
     createdAt: value.createdAt ?? Date.now(),
   })
 
@@ -116,11 +101,6 @@ export function createAccountStore(initial: Record<string, any> = {}) {
     consumePaymentCredit(wallet) {
       const acct = ensure(wallet)
       if (acct.paymentCredits > 0) acct.paymentCredits -= 1
-      return acct
-    },
-    setByok(wallet, enabled) {
-      const acct = ensure(wallet)
-      acct.byok = Boolean(enabled)
       return acct
     },
   }

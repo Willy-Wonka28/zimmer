@@ -8,22 +8,18 @@ import type { WalletState } from '../wallet'
 type Props = {
   open: boolean
   onClose: () => void
-  onSubmitKey: (key: string) => void
   onVerified: () => void
   wallet: WalletState
 }
 
-type Choice = 'key' | 'pay' | null
+type Choice = 'pay' | null
 
 /**
- * Limit-hit modal. Two options, no default selected:
- *   A) bring your own OpenRouter key (no payment)
- *   B) pay SOL to the configured wallet and verify the on-chain transaction
+ * Limit-hit modal. The own-key option is visible but disabled as coming soon.
+ * The only working path is a verified Solana payment.
  */
-export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: Props) {
+export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
   const [choice, setChoice] = useState<Choice>(null)
-  const [key, setKey] = useState('')
-  const [keyError, setKeyError] = useState<string | null>(null)
   const [info, setInfo] = useState<PaymentInfo | null>(null)
   const [signature, setSignature] = useState('')
   const [payBusy, setPayBusy] = useState(false)
@@ -33,26 +29,12 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
   useEffect(() => {
     if (!open) return
     setChoice(null)
-    setKeyError(null)
     setPayError(null)
-    setKey('')
     setSignature('')
     void paymentInfo().then(setInfo)
   }, [open])
 
   if (!open) return null
-
-  const submitKey = () => {
-    const value = key.trim()
-    const looksOpenRouter = /^sk-(or-)?[A-Za-z0-9_-]{16,}$/.test(value)
-    const looksForeign = /^sk-(ant|proj)-/i.test(value)
-    if (!looksOpenRouter || looksForeign) {
-      setKeyError('Paste an OpenRouter key (starts with sk-or-), not an Anthropic or OpenAI key.')
-      return
-    }
-    onSubmitKey(value)
-    onClose()
-  }
 
   const checkPayment = async () => {
     const value = signature.trim()
@@ -104,56 +86,28 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
             <LoopMark />
           </span>
           <h2 id="limit-title" className="mt-2 text-[20px] font-semibold tracking-[-0.01em] sm:text-[21px]">
-            Use your own AI key or pay with Solana
+            Keep charting with Solana
           </h2>
           <p className="mx-auto mt-2 max-w-[360px] text-[13.5px] leading-relaxed text-muted">
-            You've used all 10 free charts. Keep generating with your own OpenRouter key, or pay
-            once per chart with SOL.
+            You've used all 10 free charts. Pay once per chart to continue on Zimmer's model.
           </p>
         </div>
 
         <div className="mt-5 grid gap-3">
           <Option
-            active={choice === 'key'}
-            onClick={() => setChoice('key')}
+            disabled
+            badge="Coming soon"
             icon={<Key className="h-5 w-5" />}
             title="Use your own LLM key"
-            subtitle="Bring an OpenRouter key — no payment."
+            subtitle="Bring your own OpenRouter key."
           />
-          {choice === 'key' && (
-            <div className="rounded-xl border border-line bg-bg p-3">
-              <label htmlFor="byok-key" className="text-[12px] font-medium text-muted">
-                OpenRouter API key
-              </label>
-              <input
-                id="byok-key"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={key}
-                onChange={(e) => {
-                  setKey(e.target.value)
-                  setKeyError(null)
-                }}
-                placeholder="sk-or-v1-..."
-                className="mt-1.5 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 font-mono text-[12.5px] text-ink outline-none transition-colors focus:border-blue focus:ring-2 focus:ring-blue/15"
-              />
-              <p className="mt-1.5 text-[11.5px] leading-snug text-faint">
-                OpenRouter keys only. Used once for this request, never stored or logged by Zimmer.
-              </p>
-              {keyError && <p className="mt-1 text-[12px] text-down">{keyError}</p>}
-              <button className="btn btn-primary mt-3 h-10 w-full text-[13.5px]" onClick={submitKey}>
-                Use this key
-              </button>
-            </div>
-          )}
 
           <Option
             active={choice === 'pay'}
             onClick={() => setChoice('pay')}
             icon={<Wallet className="h-5 w-5" />}
             title="Pay with Solana"
-            subtitle={`${amountSol} SOL — continue on Zimmer's model.`}
+            subtitle={`${amountSol} SOL - continue on Zimmer's model.`}
           />
 
           {choice === 'pay' && (
@@ -203,7 +157,7 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
                         onClick={() => void wallet.connect()}
                         disabled={wallet.connecting}
                       >
-                        {wallet.connecting ? 'Connecting…' : 'Connect wallet'}
+                        {wallet.connecting ? 'Connecting...' : 'Connect wallet'}
                       </button>
                     )}
                   </div>
@@ -227,10 +181,10 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
                     onClick={() => void checkPayment()}
                     disabled={payBusy}
                   >
-                    {payBusy ? 'Checking Solana…' : 'Verify payment'}
+                    {payBusy ? 'Checking Solana...' : 'Verify payment'}
                   </button>
                   <p className="mt-1.5 text-[11px] leading-snug text-faint">
-                    Zimmer checks the transaction against {info.address?.slice(0, 4)}…
+                    Zimmer checks the transaction against {info.address?.slice(0, 4)}...
                     {info.address?.slice(-4)} on Solana before unlocking.
                   </p>
                 </>
@@ -241,7 +195,7 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
         </div>
 
         <p className="mt-4 text-center text-[11.5px] text-faint">
-          Your key stays in this browser session. Payments are verified on-chain.
+          Payments are verified on chain. No key is required.
         </p>
       </motion.div>
     </div>
@@ -249,37 +203,54 @@ export function LimitModal({ open, onClose, onSubmitKey, onVerified, wallet }: P
 }
 
 function Option({
-  active,
+  active = false,
+  disabled = false,
   onClick,
   icon,
   title,
   subtitle,
+  badge,
 }: {
-  active: boolean
-  onClick: () => void
+  active?: boolean
+  disabled?: boolean
+  onClick?: () => void
   icon: React.ReactNode
   title: string
   subtitle: string
+  badge?: string
 }) {
   return (
     <button
       onClick={onClick}
-      className={`flex w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-[border-color,background-color] duration-200 ease-in-out ${
-        active ? 'border-[#40AA19] bg-[#f1f9ec]' : 'border-line-strong bg-surface hover:bg-sunken'
+      disabled={disabled}
+      aria-disabled={disabled}
+      className={`flex w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-[border-color,background-color,opacity] duration-200 ease-in-out ${
+        disabled
+          ? 'cursor-not-allowed border-line bg-sunken/60 opacity-50 grayscale'
+          : active
+            ? 'border-[#40AA19] bg-[#f1f9ec]'
+            : 'border-line-strong bg-surface hover:bg-sunken'
       }`}
     >
       <span
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-          active ? 'bg-[#40AA19] text-white' : 'bg-sunken text-ink'
+          active ? 'bg-[#40AA19] text-white' : 'bg-sunken text-muted'
         }`}
       >
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[14.5px] font-semibold text-ink">{title}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className={`block text-[14.5px] font-semibold ${disabled ? 'text-muted' : 'text-ink'}`}>{title}</span>
+          {badge && (
+            <span className="rounded-full border border-line-strong bg-surface px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-faint">
+              {badge}
+            </span>
+          )}
+        </span>
         <span className="mt-0.5 block text-[12.5px] leading-snug text-muted">{subtitle}</span>
       </span>
-      <ArrowRight className={`h-4 w-4 shrink-0 ${active ? 'text-[#40AA19]' : 'text-faint'}`} />
+      {!disabled && <ArrowRight className={`h-4 w-4 shrink-0 ${active ? 'text-[#40AA19]' : 'text-faint'}`} />}
     </button>
   )
 }
