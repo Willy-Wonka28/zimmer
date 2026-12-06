@@ -57,7 +57,7 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome }: Props
           <div className="mt-6 flex flex-col">
             <button onClick={onConnectWallet} className="btn btn-primary h-12 w-full text-[15px]">
               <Wallet className="h-[18px] w-[18px]" />
-              Connect Wallet
+              Sign In
             </button>
             <ul className="mt-7 border-t border-line">
               {PRO.map((f) => (
@@ -80,7 +80,7 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome }: Props
           <div className="mt-6 flex flex-col">
             <button onClick={onConnectWallet} className="btn btn-secondary h-12 w-full text-[15px]">
               <Wallet className="h-[18px] w-[18px]" />
-              Connect Wallet
+              Sign In
             </button>
             <ul className="mt-7 border-t border-line">
               {FLO.map((f) => (

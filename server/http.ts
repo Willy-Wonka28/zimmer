@@ -12,7 +12,6 @@ import { createAccountStore, FREE_LIMIT } from './pipeline/quota.ts'
 import { createMcpServer } from './mcp/server.ts'
 import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
 import { createLlm } from './llm/openrouter.ts'
-import { createWalletAuth } from './wallet-auth.ts'
 import { createSolanaPaymentVerifier } from './payments/solana.ts'
 import { loadConfig, hasRealKey } from './config.ts'
 
@@ -53,7 +52,6 @@ export function createApp(opts: any = {}) {
       verifyPayment: (wallet) => store.get(wallet).paymentCredits > 0,
     })
   const mcp = createMcpServer(pipeline)
-  const walletAuth = opts.walletAuth ?? createWalletAuth({ store: pipeline.store })
   const payments =
     opts.payments ??
     createSolanaPaymentVerifier({
@@ -93,35 +91,6 @@ export function createApp(opts: any = {}) {
           freeLimit: FREE_LIMIT,
           paymentCredits: account.paymentCredits,
         })
-      }
-
-      if (url.pathname === '/api/auth/challenge' && req.method === 'POST') {
-        const body = await readJson(req)
-        try {
-          return json(res, 200, { ok: true, ...walletAuth.challenge(String(body.wallet ?? '')) })
-        } catch (err) {
-          return json(res, 400, { ok: false, error: err?.message ?? 'could not create challenge' })
-        }
-      }
-
-      if (url.pathname === '/api/auth/verify' && req.method === 'POST') {
-        const body = await readJson(req)
-        try {
-          const result = walletAuth.verify({
-            wallet: String(body.wallet ?? ''),
-            message: String(body.message ?? ''),
-            signature: String(body.signature ?? ''),
-          })
-          return json(res, 200, {
-            ok: true,
-            wallet: result.wallet,
-            account: result.account,
-            freeLimit: FREE_LIMIT,
-            remaining: Math.max(0, FREE_LIMIT - result.account.generationsUsed),
-          })
-        } catch (err) {
-          return json(res, 401, { ok: false, error: err?.message ?? 'wallet sign-in failed' })
-        }
       }
 
       if (url.pathname === '/api/payments/info' && req.method === 'GET') {
@@ -222,7 +191,7 @@ export function createApp(opts: any = {}) {
     }
   })
 
-  return { server, pipeline, mcp, mcpClient, llm, artifacts, config, store, walletAuth, payments }
+  return { server, pipeline, mcp, mcpClient, llm, artifacts, config, store, payments }
 }
 
 async function handleMcp(mcp: any, rpc: any, wallet: string) {

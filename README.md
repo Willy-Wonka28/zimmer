@@ -8,7 +8,7 @@ MP4 and embedded with an iframe.
 
 ## Try it yourself
 
-Open the chat and paste any of these:
+Sign in with a wallet, then paste any of these:
 
 1. **Line**: `Solana market cap over the last 90 days`
 2. **Candlestick**: `Show me SOL/USDC pool candles for the last two days`
@@ -29,7 +29,7 @@ Replace the stub URLs with the deployed platform and MCP endpoint.
 - Frontend: TypeScript, React, Vite, Tailwind, Framer Motion, Iconoir. Light theme only.
 - Backend: TypeScript on Node. One shared pipeline serves the chat API and the MCP server.
 - Data: CoinGecko hosted MCP server, code mode via `search_docs` and `execute`.
-- Access: 10 free charts, then pay with a verified Solana transfer.
+- Access: sign in with a Solana wallet for 10 free charts, then pay with a verified Solana transfer.
 - Output: animated chart, GIF/MP4, iframe embed, and the required attribution.
 
 No SQL. No script embeds. No real keys committed.

@@ -39,7 +39,7 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
   const checkPayment = async () => {
     const value = signature.trim()
     if (!wallet.address) {
-      setPayError('Connect a Solana wallet first.')
+      setPayError('Sign in first.')
       return
     }
     if (value.length < 80) {
@@ -157,7 +157,7 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
                         onClick={() => void wallet.connect()}
                         disabled={wallet.connecting}
                       >
-                        {wallet.connecting ? 'Connecting...' : 'Connect wallet'}
+                        {wallet.connecting ? 'Connecting...' : 'Sign In'}
                       </button>
                     )}
                   </div>

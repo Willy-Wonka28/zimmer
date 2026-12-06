@@ -85,7 +85,7 @@ export function createAccountStore(initial: Record<string, any> = {}) {
     get(wallet) {
       return ensure(wallet)
     },
-    /** Create/return the account record for an authenticated wallet. */
+    /** Create/return the account record for a connected wallet. */
     ensure,
     increment(wallet) {
       const acct = ensure(wallet)

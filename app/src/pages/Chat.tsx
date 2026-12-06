@@ -22,18 +22,6 @@ type Props = {
   onPricing?: () => void
 }
 
-function deviceWallet(): string {
-  try {
-    const existing = localStorage.getItem('zimmer.wallet')
-    if (existing) return existing
-    const id = `guest_${Math.random().toString(36).slice(2, 10)}`
-    localStorage.setItem('zimmer.wallet', id)
-    return id
-  } catch {
-    return 'guest_wallet'
-  }
-}
-
 export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }: Props) {
   const [messages, setMessages] = useState<Message[]>(() => (state === 'empty' ? [] : SEED_THREAD))
   const [left, setLeft] = useState(FREE_LIMIT)
@@ -44,7 +32,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   const [draft, setDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentInitial = useRef(false)
-  const accountId = useRef(deviceWallet())
 
   const outOfFree = left <= 0
   const limited = outOfFree && credits <= 0
@@ -53,11 +40,16 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
     setMessages(state === 'empty' ? [] : SEED_THREAD)
   }, [state])
 
-  // Authoritative free-chart count: read it from the backend rather than guessing.
+  // Authoritative free-chart count for the connected wallet.
   useEffect(() => {
+    if (!wallet.address) {
+      setLeft(FREE_LIMIT)
+      setUsed(0)
+      setCredits(0)
+      return
+    }
     let cancelled = false
-    const account = wallet.address ?? accountId.current
-    void quota(account).then((q) => {
+    void quota(wallet.address).then((q) => {
       if (!cancelled && q) {
         setLeft(Math.max(0, Math.min(FREE_LIMIT, q.remaining)))
         setUsed(Math.max(0, Math.min(FREE_LIMIT, q.used)))
@@ -81,12 +73,12 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   }, [messages])
 
   useEffect(() => {
-    if (initialPrompt && !sentInitial.current) {
+    if (initialPrompt && wallet.connected && !sentInitial.current) {
       sentInitial.current = true
       void send(initialPrompt)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialPrompt])
+  }, [initialPrompt, wallet.connected])
 
   function streamText(id: number, text: string, done: () => void) {
     const words = text.split(' ')
@@ -105,7 +97,8 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
 
   async function send(text: string) {
     const prompt = text.trim()
-    if (!prompt || busy) return
+    const account = wallet.address
+    if (!prompt || busy || !account) return
     if (outOfFree && credits <= 0) {
       setModal(true)
       return
@@ -113,7 +106,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
     setDraft('')
     setBusy(true)
     const id = Date.now()
-    const account = wallet.address ?? accountId.current
 
     setMessages((m) => [
       ...m,
@@ -203,7 +195,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
               className="btn btn-primary h-8 px-2.5 text-[12.5px] sm:px-3"
             >
               <Wallet className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{wallet.connecting ? 'Connecting…' : 'Connect Wallet'}</span>
+              <span>{wallet.connecting ? 'Connecting...' : 'Sign In'}</span>
             </button>
           )}
         </div>
@@ -218,7 +210,14 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
               {SUGGESTIONS.map((s) => (
                 <button
                   key={s}
-                  onClick={() => void send(s)}
+                  onClick={() => {
+                    if (!wallet.connected) {
+                      setDraft(s)
+                      void wallet.connect()
+                      return
+                    }
+                    void send(s)
+                  }}
                   className="rounded-lg border border-line bg-surface px-4 py-3 text-left text-[14px] leading-snug text-ink transition-[border-color,background-color] duration-200 ease-in-out hover:border-line-strong hover:bg-sunken"
                 >
                   {s}
@@ -307,7 +306,15 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
 
       <div className="shrink-0 px-3 pb-3 pt-2 sm:px-6 sm:pb-5">
         <div className="mx-auto max-w-3xl">
-          <Composer value={draft} onChange={setDraft} onSend={() => void send(draft)} busy={busy} />
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSend={() => void send(draft)}
+            busy={busy}
+            connected={wallet.connected}
+            connecting={wallet.connecting}
+            onConnect={() => void wallet.connect()}
+          />
           <p className="mt-2 text-center text-[11.5px] text-faint">
             Data from CoinGecko and GeckoTerminal. Not financial advice.
           </p>
