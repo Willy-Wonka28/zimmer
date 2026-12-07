@@ -28,17 +28,10 @@ function getProvider(): SolanaProvider | null {
   return null
 }
 
-/** No extension installed: use a stable per-browser demo wallet for local judging. */
-function demoWallet(): string {
-  try {
-    const existing = localStorage.getItem('zimmer.demoWallet')
-    if (existing) return existing
-    const id = `demo_${Math.random().toString(36).slice(2, 10)}`
-    localStorage.setItem('zimmer.demoWallet', id)
-    return id
-  } catch {
-    return 'demo_wallet'
-  }
+function friendlyError(err: any): string {
+  const message = String(err?.message ?? '')
+  if (/reject|denied|cancel/i.test(message)) return 'Wallet connection was cancelled.'
+  return 'Could not connect to your wallet. Try again.'
 }
 
 /**
@@ -55,8 +48,7 @@ export function useWallet(): WalletState {
     setConnecting(true)
     const provider = getProvider()
     if (!provider) {
-      // Local/demo: no extension installed. Free charts still work per browser.
-      setAddress(demoWallet())
+      setError('No Solana wallet found. Install Phantom or Solflare to sign in.')
       setConnecting(false)
       return
     }
@@ -67,7 +59,7 @@ export function useWallet(): WalletState {
       setAddress(pk)
     } catch (err: any) {
       setAddress(null)
-      setError(err?.message ?? 'Wallet connection failed.')
+      setError(friendlyError(err))
     } finally {
       setConnecting(false)
     }

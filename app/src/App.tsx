@@ -70,6 +70,7 @@ export default function App() {
               onHome={() => go('landing')}
               onGetStarted={() => toChat()}
               onConnectWallet={() => void wallet.connect()}
+              walletError={wallet.error}
             />
           ) : (
             <Landing onHome={() => go('landing')} onGetStarted={toChat} onPricing={() => go('pricing')} />

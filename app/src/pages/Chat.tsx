@@ -315,6 +315,11 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
             connecting={wallet.connecting}
             onConnect={() => void wallet.connect()}
           />
+          {wallet.error && (
+            <p role="alert" className="mt-2 text-center text-[12px] text-down">
+              {wallet.error}
+            </p>
+          )}
           <p className="mt-2 text-center text-[11.5px] text-faint">
             Data from CoinGecko and GeckoTerminal. Not financial advice.
           </p>

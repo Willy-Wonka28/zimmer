@@ -51,7 +51,7 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
             See pricing
           </button>
         </div>
-        <p className="mt-4 text-[13px] text-faint">10 free charts. No sign-up, no API key.</p>
+        <p className="mt-4 text-[13px] text-faint">10 free charts with wallet sign-in. No API key.</p>
       </section>
 
       {/* Product shot — a static screenshot of the chat, nothing is clickable. */}

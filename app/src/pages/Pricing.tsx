@@ -8,9 +8,10 @@ type Props = {
   onGetStarted?: () => void
   onConnectWallet?: () => void
   onHome?: () => void
+  walletError?: string | null
 }
 
-export default function Pricing({ onGetStarted, onConnectWallet, onHome }: Props) {
+export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletError }: Props) {
   return (
     <div className="min-h-full bg-bg text-ink">
       <SiteNav current="pricing" onHome={onHome} onPricing={() => {}} onGetStarted={onGetStarted} />
@@ -20,13 +21,18 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome }: Props
         <p className="mx-auto mt-4 max-w-lg text-[15.5px] leading-relaxed text-muted sm:mt-5 sm:text-[17px]">
           Try Zimmer free. Move up for more charts, live refreshes and on-chain depth.
         </p>
+        {walletError && (
+          <p role="alert" className="mx-auto mt-4 max-w-md text-[12.5px] leading-snug text-down">
+            {walletError}
+          </p>
+        )}
       </section>
 
       <section className="mx-auto mt-10 grid max-w-6xl gap-4 px-4 sm:mt-14 sm:gap-5 sm:px-8 md:grid-cols-3">
         {/* Free */}
         <article className="grid grid-rows-[auto_auto_auto_1fr] rounded-xl border border-line-strong bg-surface p-6 sm:p-7">
           <h2 className="text-[20px] font-semibold tracking-[-0.01em]">Free</h2>
-          <p className="mt-2 min-h-[48px] text-[15px] leading-snug text-muted">Ten charts, no key and no sign-up.</p>
+          <p className="mt-2 min-h-[48px] text-[15px] leading-snug text-muted">Ten charts with a Solana wallet. No API key.</p>
           <div className="mt-6 flex h-[60px] items-baseline gap-2">
             <span className="text-[44px] font-semibold tracking-[-0.03em]">$0</span>
             <span className="text-[14px] text-faint">forever</span>

@@ -80,7 +80,8 @@ export function createApp(opts: any = {}) {
       }
 
       if (url.pathname === '/api/quota' && req.method === 'GET') {
-        const wallet = String(url.searchParams.get('wallet') ?? 'guest-wallet')
+        const wallet = String(url.searchParams.get('wallet') ?? '').trim()
+        if (!wallet) return json(res, 400, { ok: false, error: 'wallet is required' })
         const account = pipeline.store.get(wallet)
         const used = account.generationsUsed
         return json(res, 200, {
@@ -125,7 +126,14 @@ export function createApp(opts: any = {}) {
         const prompt = String(body.prompt ?? '').trim()
         if (!prompt) return json(res, 400, { ok: false, kind: 'invalid', errors: ['prompt is required'] })
 
-        const wallet = String(body.wallet || 'guest-wallet')
+        const wallet = String(body.wallet ?? '').trim()
+        if (!wallet) {
+          return json(res, 400, {
+            ok: false,
+            kind: 'invalid',
+            errors: ['Sign in with a wallet first.'],
+          })
+        }
 
         const result = await pipeline.run({
           prompt,
