@@ -1,36 +1,55 @@
 /**
  * Real Solana payment verification.
  *
- * The browser sends a transaction signature. We ask the configured Solana RPC
- * for that transaction and only credit the account when:
+ * The browser sends a transaction signature (and optionally the plan it paid
+ * for). We ask the configured Solana RPC for that transaction and only credit
+ * the account when:
  *   - the transaction succeeded,
- *   - the configured PAYMENT_WALLET_ADDRESS received at least the price,
+ *   - the configured PAYMENT_WALLET_ADDRESS received at least the plan price,
  *   - the connected wallet signed / paid it, and
  *   - the signature has not been used before.
  * No "trust the client" path exists.
  */
+import { PLAN_DEFS, type PlanId } from './plans.ts'
+
+type Prices = Partial<Record<PlanId, number>>
 
 export function createSolanaPaymentVerifier({
   rpcUrl,
   destination,
   priceLamports = 10_000_000,
+  prices = undefined,
   fetchImpl = fetch,
   now = () => Date.now(),
   windowMs = 30 * 60_000,
+  usedSignatures = new Set<string>(),
+  onSignatureUsed = undefined,
 }: {
   rpcUrl: string
   destination: string
   priceLamports?: number
+  prices?: Prices
   fetchImpl?: typeof fetch
   now?: () => number
   windowMs?: number
+  usedSignatures?: Set<string>
+  onSignatureUsed?: (signature: string) => void
 }) {
-  const usedSignatures = new Set<string>()
+  // Back-compat: a single price means "Pro pack".
+  const tiers: { id: PlanId; price: number }[] = Object.entries(
+    prices && Object.keys(prices).length > 0 ? prices : { pro: priceLamports },
+  )
+    .filter(([, value]) => Number.isFinite(value) && Number(value) > 0)
+    .map(([id, value]) => ({ id: id as PlanId, price: Number(value) }))
+    .sort((a, b) => a.price - b.price)
+
+  const cheapest = tiers[0]
 
   return {
     destination,
-    priceLamports,
-    async verify({ wallet, signature }: { wallet: string; signature: string }) {
+    priceLamports: prices?.pro ?? cheapest?.price ?? priceLamports,
+    prices,
+    async verify({ wallet, signature, plan }: { wallet: string; signature: string; plan?: PlanId | string }) {
       if (!destination) throw new Error('PAYMENT_WALLET_ADDRESS is not configured')
       if (!wallet) throw new Error('connect a Solana wallet first')
       if (!signature || signature.length < 80) throw new Error('missing transaction signature')
@@ -53,8 +72,12 @@ export function createSolanaPaymentVerifier({
       const pre = Number(tx.meta?.preBalances?.[destinationIndex] ?? 0)
       const post = Number(tx.meta?.postBalances?.[destinationIndex] ?? 0)
       const received = post - pre
-      if (!(received >= priceLamports)) {
-        throw new Error(`payment too small: received ${received} lamports, need ${priceLamports}`)
+
+      const tier = resolveTier(tiers, received, plan)
+      if (!tier) {
+        const wanted = plan ? tiers.find((t) => t.id === plan) : null
+        const need = wanted?.price ?? cheapest?.price ?? priceLamports
+        throw new Error(`payment too small: received ${received} lamports, need ${need}`)
       }
 
       const payer = accountKeys[0]
@@ -64,15 +87,43 @@ export function createSolanaPaymentVerifier({
       if (blockTime && now() - blockTime > windowMs) throw new Error('transaction is too old')
 
       usedSignatures.add(signature)
+      if (onSignatureUsed) onSignatureUsed(signature)
+
+      const def = PLAN_DEFS[tier.id]
       return {
         ok: true,
         signature,
         amountLamports: received,
+        plan: tier.id,
+        charts: def.charts,
+        unlimited: def.unlimited,
         slot: tx.slot,
         blockTime: tx.blockTime,
       }
     },
   }
+}
+
+/**
+ * Pick the plan the payment covers.
+ * - If the browser named a plan, the transfer must meet that plan's price.
+ * - Otherwise credit the most expensive plan the amount covers.
+ */
+function resolveTier(
+  tiers: { id: PlanId; price: number }[],
+  received: number,
+  plan?: PlanId | string,
+) {
+  if (plan) {
+    const wanted = tiers.find((t) => t.id === plan)
+    if (!wanted) throw new Error(`unknown plan: ${plan}`)
+    return received >= wanted.price ? wanted : null
+  }
+  let best: { id: PlanId; price: number } | null = null
+  for (const tier of tiers) {
+    if (received >= tier.price && (!best || tier.price > best.price)) best = tier
+  }
+  return best
 }
 
 async function rpc(url: string, method: string, params: unknown[], fetchImpl: typeof fetch) {

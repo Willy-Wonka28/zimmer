@@ -4,6 +4,7 @@ import { ArrowRight, Code, Copy } from 'iconoir-react'
 import { SiteNav } from '../components/SiteNav'
 import { SiteFooter } from '../components/SiteFooter'
 import { Wordmark } from '../components/Wordmark'
+import { MorphWord } from '../components/MorphWord'
 import { ChartCard } from '../components/ChartCard'
 import { EMBED_CHART, HERO_CHART } from '../data/charts'
 
@@ -24,19 +25,9 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
         <h1 className="mx-auto max-w-4xl text-balance text-[34px] font-semibold leading-[1.12] tracking-[-0.035em] text-ink sm:text-[56px] lg:text-[66px]">
           Type what you want to see. Get a{' '}
           <span className="whitespace-nowrap">
-            <span className="live-highlight" data-text="live">
-              live
-            </span>
-            ,
+            <span className="live-highlight">live</span>,
           </span>{' '}
-          <span className="word-morph" aria-label="animated">
-            <span className="morph-sans" aria-hidden>
-              animated
-            </span>
-            <span className="morph-serif" aria-hidden>
-              animated
-            </span>
-          </span>{' '}
+          <MorphWord />{' '}
           crypto chart you can embed anywhere.
         </h1>
         <p className="mx-auto mt-5 max-w-2xl text-[15.5px] leading-relaxed text-muted sm:mt-6 sm:text-[20px]">
@@ -59,17 +50,22 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
         <ProductShot />
       </section>
 
-      {/* Sources */}
-      <section className="mx-auto mt-10 flex max-w-5xl flex-wrap items-center justify-center gap-x-6 gap-y-3 px-4 text-[13px] text-muted sm:mt-14 sm:gap-x-10 sm:px-8 sm:text-[14px]">
-        <span className="text-faint">Live data from</span>
-        <span className="flex items-center gap-2 font-semibold text-ink">
-          <span className="h-2 w-2 rounded-full bg-teal-bright" />
-          CoinGecko
-        </span>
-        <span className="flex items-center gap-2 font-semibold text-ink">
-          <span className="h-2 w-2 rounded-full bg-violet" />
-          GeckoTerminal · Solana
-        </span>
+      {/* Sources — official CoinGecko attribution lockup, centered. */}
+      <section className="mx-auto mt-10 flex max-w-5xl justify-center px-4 sm:mt-14 sm:px-8">
+        <a
+          href="https://www.coingecko.com/en/api"
+          target="_blank"
+          rel="noreferrer noopener"
+          className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-faint transition-colors duration-200 ease-in-out hover:text-ink"
+        >
+          <span className="font-serif text-[24px] leading-none text-ink sm:text-[30px]">Zimmer</span>
+          <span className="leading-none text-faint">;</span>
+          <img
+            src="/brand/powered-by-coingecko.avif"
+            alt="On-chain data provided by CoinGecko"
+            className="h-[44px] w-auto mix-blend-multiply sm:h-[64px] lg:h-[72px]"
+          />
+        </a>
       </section>
 
       {/* How it works */}

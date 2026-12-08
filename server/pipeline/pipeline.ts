@@ -60,13 +60,18 @@ export function createPipeline(deps) {
         }
       }
 
-      // Quota / two-path limit flow.
-      const paymentVerified =
-        req.paymentVerified ?? (deps.verifyPayment ? await deps.verifyPayment(req.wallet) : false)
+      // Quota / paid-pack flow. The account is the source of truth: Flo is
+      // unlimited, Pro holds consumable credits.
+      const paidAccess =
+        req.paymentVerified === true ||
+        account.unlimited === true ||
+        account.paymentCredits > 0 ||
+        (deps.verifyPayment ? await deps.verifyPayment(req.wallet) : false)
       const quota = decideQuota({
         generationsUsed: generation,
         freeLimit,
-        paymentVerified,
+        paymentVerified: paidAccess,
+        unlimited: account.unlimited === true,
       })
       if (!quota.allowed) {
         return { ok: false, kind: 'limit', quota, intent, remaining: 0 }
@@ -107,14 +112,22 @@ export function createPipeline(deps) {
       const id = chart.id
 
       const gif = renderGif({ values: data.series })
-      const mp4 = renderMp4({ values: data.series })
+      // A real H.264 clip. If the host has no encoder we keep the chart and GIF
+      // and simply leave MP4 out rather than pretending a stub is video.
+      let mp4: Buffer | null = null
+      try {
+        mp4 = await renderMp4({ values: data.series })
+      } catch (err) {
+        console.error('[zimmer] mp4 export unavailable:', err?.message ?? err)
+      }
       const embed = buildEmbedSnippet(id, { source, base: deps.publicBaseUrl })
 
       store.increment(req.wallet)
-      if (quota.decision === 'zimmer-paid' && store.consumePaymentCredit) {
+      if (quota.decision === 'zimmer-paid' && account.unlimited !== true) {
         store.consumePaymentCredit(req.wallet)
       }
-      const remaining = Math.max(0, freeLimit - store.get(req.wallet).generationsUsed)
+      const updated = store.get(req.wallet)
+      const remaining = Math.max(0, freeLimit - updated.generationsUsed)
 
       const artifactRef = {
         id,
@@ -129,7 +142,16 @@ export function createPipeline(deps) {
 
       // 5. MCP callers get only the finished artifact reference.
       if (surface === 'mcp') {
-        return { ok: true, kind: 'artifact', artifact: artifactRef, quota, remaining, intent }
+        return {
+          ok: true,
+          kind: 'artifact',
+          artifact: artifactRef,
+          quota,
+          remaining,
+          paymentCredits: updated.paymentCredits,
+          unlimited: updated.unlimited,
+          intent,
+        }
       }
 
       // Website callers get the rendered chart + export/embed/attribution.
@@ -142,11 +164,13 @@ export function createPipeline(deps) {
         params,
         caption,
         attribution,
-        export: { gif, mp4 },
+        export: { gif, ...(mp4 ? { mp4 } : {}) },
         embed,
         insight,
         quota,
         remaining,
+        paymentCredits: updated.paymentCredits,
+        unlimited: updated.unlimited,
         intent,
         dataSource: source,
         dataTool: tool,

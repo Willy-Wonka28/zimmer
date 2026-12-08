@@ -13,6 +13,11 @@ import { createMcpServer } from './mcp/server.ts'
 import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
 import { createLlm } from './llm/openrouter.ts'
 import { createSolanaPaymentVerifier } from './payments/solana.ts'
+import { paymentPlans } from './payments/plans.ts'
+import { renderGif } from './export/gif.ts'
+import { renderMp4 } from './export/mp4.ts'
+import { pickAttribution } from './pipeline/attribution.ts'
+import { createPersistence } from './storage.ts'
 import { loadConfig, hasRealKey } from './config.ts'
 
 const DIST = fileURLToPath(new URL('../app/dist/', import.meta.url))
@@ -40,7 +45,13 @@ export function createApp(opts: any = {}) {
     (hasRealKey(config.coingeckoApiKey)
       ? createCoinGeckoMcpClient({ url: config.coingeckoMcpUrl, apiKey: config.coingeckoApiKey })
       : createDemoMcpClient())
-  const store = opts.store ?? createAccountStore()
+  // Durable when DATA_DIR is set (Railway volume); otherwise memory only.
+  const persistence = opts.persistence ?? createPersistence({ dataDir: config.dataDir })
+  const store =
+    opts.store ??
+    createAccountStore(persistence.enabled ? persistence.state.accounts : {}, {
+      onChange: (accounts) => persistence.saveAccounts(accounts),
+    })
   const pipeline =
     opts.pipeline ??
     createPipeline({
@@ -49,19 +60,26 @@ export function createApp(opts: any = {}) {
       store,
       publicBaseUrl: config.publicBaseUrl,
       // Payment is only "verified" when a real on-chain payment credited this account.
-      verifyPayment: (wallet) => store.get(wallet).paymentCredits > 0,
+      verifyPayment: (wallet) => store.hasPaidAccess(wallet),
     })
   const mcp = createMcpServer(pipeline)
+  const prices = {
+    pro: config.proPriceLamports ?? config.paymentPriceLamports ?? 10_000_000,
+    flo: config.floPriceLamports ?? 50_000_000,
+  }
   const payments =
     opts.payments ??
     createSolanaPaymentVerifier({
       rpcUrl: config.solanaRpcUrl,
       destination: config.paymentWalletAddress ?? config.treasuryAddress ?? '',
-      priceLamports: config.paymentPriceLamports ?? 10_000_000,
+      priceLamports: prices.pro,
+      prices,
+      usedSignatures: new Set(persistence.usedSignatures()),
+      onSignatureUsed: (signature) => persistence.addSignature(signature),
     })
 
-  /** Finished artifacts, keyed by chart id (in-memory for the demo). */
-  const artifacts = new Map()
+  /** Finished artifacts: memory cache in front of DATA_DIR/artifacts. */
+  const artifacts = opts.artifacts ?? createArtifactStore(persistence)
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
@@ -76,6 +94,7 @@ export function createApp(opts: any = {}) {
           coingeckoKey: hasRealKey(config.coingeckoApiKey),
           freeLimit: FREE_LIMIT,
           paymentConfigured: Boolean(payments.destination),
+          persistence: persistence.enabled,
         })
       }
 
@@ -91,15 +110,19 @@ export function createApp(opts: any = {}) {
           remaining: Math.max(0, FREE_LIMIT - used),
           freeLimit: FREE_LIMIT,
           paymentCredits: account.paymentCredits,
+          unlimited: account.unlimited,
+          plan: account.plan,
         })
       }
 
       if (url.pathname === '/api/payments/info' && req.method === 'GET') {
+        const plans = paymentPlans(prices)
         return json(res, 200, {
           ok: true,
           network: 'solana',
           address: payments.destination || null,
-          priceLamports: payments.priceLamports,
+          priceLamports: prices.pro,
+          plans,
           configured: Boolean(payments.destination),
         })
       }
@@ -108,12 +131,17 @@ export function createApp(opts: any = {}) {
         const body = await readJson(req)
         const wallet = String(body.wallet ?? '')
         try {
-          const payment = await payments.verify({ wallet, signature: String(body.signature ?? '') })
-          const account = pipeline.store.addPaymentCredits(wallet, 1)
+          const payment = await payments.verify({
+            wallet,
+            signature: String(body.signature ?? ''),
+            plan: body.plan ? String(body.plan) : undefined,
+          })
+          const account = pipeline.store.applyPlan(wallet, payment.plan)
           return json(res, 200, {
             ok: true,
             ...payment,
             paymentCredits: account.paymentCredits,
+            unlimited: account.unlimited,
             remaining: Math.max(0, FREE_LIMIT - account.generationsUsed),
           })
         } catch (err) {
@@ -150,7 +178,7 @@ export function createApp(opts: any = {}) {
             ...rest,
             exports: {
               gif: `/api/charts/${result.chart.id}/export?format=gif`,
-              mp4: `/api/charts/${result.chart.id}/export?format=mp4`,
+              ...(media?.mp4 ? { mp4: `/api/charts/${result.chart.id}/export?format=mp4` } : {}),
             },
           })
         }
@@ -160,11 +188,45 @@ export function createApp(opts: any = {}) {
       }
 
       const exportMatch = url.pathname.match(/^\/api\/charts\/([^/]+)\/export$/)
+
+      // Demo charts live only in the browser, so they never hit the pipeline.
+      // Render their media on demand from the posted spec instead of 404ing.
+      if (exportMatch && req.method === 'POST') {
+        const id = decodeURIComponent(exportMatch[1])
+        const format = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'gif'
+        const chart = await readJson(req)
+        const values = chartValues(chart)
+        const gif = renderGif({ values, title: chart?.title })
+        let mp4: Buffer | null = null
+        if (format === 'mp4') {
+          try {
+            mp4 = await renderMp4({ values })
+          } catch (err) {
+            return json(res, 503, { ok: false, error: err?.message ?? 'mp4 encoder unavailable' })
+          }
+        }
+        artifacts.set(id, {
+          chart: { ...chart, id },
+          attribution: pickAttribution(chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko'),
+          gif,
+          ...(mp4 ? { mp4 } : {}),
+        })
+        const buf = format === 'mp4' ? mp4 : gif
+        res.writeHead(200, {
+          'content-type': format === 'mp4' ? 'video/mp4' : 'image/gif',
+          'content-disposition': `inline; filename="${id}.${format}"`,
+          'cache-control': 'public, max-age=300',
+          ...corsHeaders(),
+        })
+        return res.end(buf)
+      }
+
       if (exportMatch && req.method === 'GET') {
         const artifact = artifacts.get(decodeURIComponent(exportMatch[1]))
         if (!artifact) return json(res, 404, { ok: false, error: 'chart not found' })
         const format = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'gif'
         const buf = format === 'mp4' ? artifact.mp4 : artifact.gif
+        if (!buf) return json(res, 404, { ok: false, error: `${format} export not available for this chart` })
         res.writeHead(200, {
           'content-type': format === 'mp4' ? 'video/mp4' : 'image/gif',
           'content-disposition': `inline; filename="${artifact.chart.id}.${format}"`,
@@ -199,7 +261,7 @@ export function createApp(opts: any = {}) {
     }
   })
 
-  return { server, pipeline, mcp, mcpClient, llm, artifacts, config, store, payments }
+  return { server, pipeline, mcp, mcpClient, llm, artifacts, config, store, payments, persistence }
 }
 
 async function handleMcp(mcp: any, rpc: any, wallet: string) {
@@ -238,11 +300,29 @@ function embedHtml(artifact, config) {
 <title>${escapeHtml(artifact.chart.title)} · Zimmer</title>
 <style>body{margin:0;background:#fcfbfc;font-family:system-ui,sans-serif;color:#0e1116;display:flex;flex-direction:column;min-height:100vh}
 main{flex:1;display:grid;place-items:center;padding:16px}img{max-width:100%;border-radius:12px;border:1px solid #e7e6ec}
-footer{padding:10px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;justify-content:flex-end}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
+footer{padding:10px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;justify-content:center}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
 footer a:hover{color:#0e1116}footer .zimmer{font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1;color:#0e1116}footer img{height:45px;width:auto}</style></head>
 <body><main><img src="/api/charts/${encodeURIComponent(artifact.chart.id)}/export?format=gif" alt="${escapeHtml(artifact.chart.title)}"></main>
 <footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><span class="zimmer">Zimmer</span><span>;</span><img src="${a.logo.src}" alt="Powered by CoinGecko"></a></footer>
 </body></html>`
+}
+
+/** Memory cache with a durable (DATA_DIR) backing store for finished charts. */
+function createArtifactStore(persistence) {
+  const cache = new Map()
+  return {
+    set(id, artifact) {
+      cache.set(id, artifact)
+      if (persistence?.enabled) persistence.writeArtifact(id, artifact)
+    },
+    get(id) {
+      const hit = cache.get(id)
+      if (hit) return hit
+      const fromDisk = persistence?.enabled ? persistence.readArtifact(id) : null
+      if (fromDisk) cache.set(id, fromDisk)
+      return fromDisk
+    },
+  }
 }
 
 async function serveStatic(pathname, res) {
@@ -267,6 +347,28 @@ async function serveStatic(pathname, res) {
       })
     }
   }
+}
+
+/** Pull a numeric series out of any chart spec so demo charts can be rendered. */
+function chartValues(chart): number[] {
+  const c = chart ?? {}
+  if (Array.isArray(c.candles) && c.candles.length) {
+    return c.candles.map((x) => Number(x?.c)).filter(Number.isFinite)
+  }
+  if (Array.isArray(c.series) && c.series.length) {
+    const vals = c.series[0]?.values
+    if (Array.isArray(vals) && vals.length) return vals.map(Number).filter(Number.isFinite)
+  }
+  if (Array.isArray(c.frames) && c.frames.length) {
+    return c.frames.map((f) => Number(f?.items?.[0]?.value)).filter(Number.isFinite)
+  }
+  if (Array.isArray(c.bubbles) && c.bubbles.length) {
+    return c.bubbles.map((b) => Number(b?.y)).filter(Number.isFinite)
+  }
+  if (Array.isArray(c.values) && c.values.length) {
+    return c.values.map(Number).filter(Number.isFinite)
+  }
+  return [1, 2, 3, 4]
 }
 
 function readJson(req): Promise<any> {

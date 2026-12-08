@@ -16,11 +16,13 @@ export type ChatResponse = {
   attribution?: Attribution
   embed?: string
   remaining?: number
+  paymentCredits?: number
+  unlimited?: boolean
   quota?: { decision: string; showPaymentModal: boolean; reason: string }
   insight?: { deltaPct: number; direction: string; extreme: number; sharpMove: boolean }
   dataSource?: 'coingecko' | 'geckoterminal'
   dataTool?: string
-  exports?: { gif: string; mp4: string }
+  exports?: { gif: string; mp4?: string }
   errors?: string[]
 }
 
@@ -29,12 +31,25 @@ export type QuotaInfo = {
   remaining: number
   freeLimit: number
   paymentCredits: number
+  unlimited: boolean
+  plan: string | null
+}
+
+export type PaymentPlan = {
+  id: 'pro' | 'flo'
+  label: string
+  priceUsd: number
+  charts: number | null
+  unlimited: boolean
+  priceLamports: number
+  priceSol: string
 }
 
 export type PaymentInfo = {
   network: 'solana'
   address: string | null
   priceLamports: number
+  plans: PaymentPlan[]
   configured: boolean
 }
 
@@ -84,12 +99,19 @@ export async function paymentInfo(): Promise<PaymentInfo | null> {
 export async function verifyPayment(
   wallet: string,
   signature: string,
-): Promise<{ ok: boolean; error?: string; paymentCredits?: number }> {
+  plan: 'pro' | 'flo',
+): Promise<{
+  ok: boolean
+  error?: string
+  plan?: 'pro' | 'flo'
+  charts?: number | null
+  unlimited?: boolean
+  paymentCredits?: number
+}> {
   const res = await fetch('/api/payments/verify', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ wallet, signature }),
+    body: JSON.stringify({ wallet, signature, plan }),
   })
-  const body = (await res.json()) as { ok: boolean; error?: string; paymentCredits?: number }
-  return body
+  return (await res.json()) as any
 }

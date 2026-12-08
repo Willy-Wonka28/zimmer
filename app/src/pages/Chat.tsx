@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Lock, Wallet } from 'iconoir-react'
+import { Infinite, Lock, Wallet } from 'iconoir-react'
 
 import { ChartCard } from '../components/ChartCard'
 import { Wordmark } from '../components/Wordmark'
@@ -27,6 +27,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   const [left, setLeft] = useState(FREE_LIMIT)
   const [used, setUsed] = useState(0)
   const [credits, setCredits] = useState(0)
+  const [unlimited, setUnlimited] = useState(false)
   const [modal, setModal] = useState(false)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
@@ -34,7 +35,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   const sentInitial = useRef(false)
 
   const outOfFree = left <= 0
-  const limited = outOfFree && credits <= 0
+  const limited = outOfFree && credits <= 0 && !unlimited
 
   useEffect(() => {
     setMessages(state === 'empty' ? [] : SEED_THREAD)
@@ -46,6 +47,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
       setLeft(FREE_LIMIT)
       setUsed(0)
       setCredits(0)
+      setUnlimited(false)
       return
     }
     let cancelled = false
@@ -54,6 +56,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         setLeft(Math.max(0, Math.min(FREE_LIMIT, q.remaining)))
         setUsed(Math.max(0, Math.min(FREE_LIMIT, q.used)))
         setCredits(q.paymentCredits ?? 0)
+        setUnlimited(q.unlimited === true)
       }
     })
     return () => {
@@ -99,7 +102,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
     const prompt = text.trim()
     const account = wallet.address
     if (!prompt || busy || !account) return
-    if (outOfFree && credits <= 0) {
+    if (outOfFree && credits <= 0 && !unlimited) {
       setModal(true)
       return
     }
@@ -141,7 +144,10 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
           setLeft(remaining)
           setUsed(Math.max(0, FREE_LIMIT - remaining))
         }
-        if (res.quota?.decision === 'zimmer-paid') {
+        if (typeof res.unlimited === 'boolean') setUnlimited(res.unlimited)
+        if (typeof res.paymentCredits === 'number') {
+          setCredits(res.paymentCredits)
+        } else if (res.quota?.decision === 'zimmer-paid' && !res.unlimited) {
           setCredits((c) => Math.max(0, c - 1))
         }
       }
@@ -181,7 +187,18 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         </button>
 
         <div className="ml-auto flex min-w-0 items-center gap-2">
-          <UsageRing used={used} total={FREE_LIMIT} compact />
+          {unlimited ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f9ec] px-2.5 py-1 text-[11.5px] font-medium text-[#2f7a12]">
+              <Infinite className="h-3.5 w-3.5" strokeWidth={2} />
+              Unlimited
+            </span>
+          ) : outOfFree ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-soft px-2.5 py-1 text-[11.5px] font-medium text-blue">
+              {credits} credit{credits === 1 ? '' : 's'}
+            </span>
+          ) : (
+            <UsageRing used={used} total={FREE_LIMIT} compact />
+          )}
 
           {wallet.connected ? (
             <span className="hidden items-center gap-2 rounded-lg bg-blue-soft px-3 py-1.5 text-[12.5px] font-medium text-blue md:flex">
@@ -286,8 +303,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold">You've used your 10 free charts</p>
                   <p className="mt-0.5 text-[14px] text-muted">
-                    Pay per chart with Solana to keep going.
-                    {credits > 0 ? ` ${credits} paid credit${credits === 1 ? '' : 's'} ready.` : ''}
+                    Pro adds 30 charts, Flo is unlimited. Pay with Solana to keep going.
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
@@ -330,8 +346,12 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         open={modal}
         onClose={() => setModal(false)}
         wallet={wallet}
-        onVerified={() => {
-          setCredits((c) => c + 1)
+        onVerified={(plan) => {
+          if (plan === 'flo') {
+            setUnlimited(true)
+            return
+          }
+          setCredits((c) => c + 30)
         }}
       />
     </div>

@@ -19,7 +19,7 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletE
       <section className="mx-auto max-w-4xl px-4 pt-12 text-center sm:px-8 sm:pt-24">
         <h1 className="text-balance font-serif text-[40px] leading-[1.02] tracking-[-0.01em] sm:text-[72px]">Plans for every chart habit.</h1>
         <p className="mx-auto mt-4 max-w-lg text-[15.5px] leading-relaxed text-muted sm:mt-5 sm:text-[17px]">
-          Try Zimmer free. Move up for more charts, live refreshes and on-chain depth.
+          Try Zimmer free. Buy a chart pack when the ten free charts run out.
         </p>
         {walletError && (
           <p role="alert" className="mx-auto mt-4 max-w-md text-[12.5px] leading-snug text-down">
@@ -53,11 +53,11 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletE
         {/* Pro */}
         <article className="grid grid-rows-[auto_auto_auto_1fr] rounded-xl border-2 border-blue bg-surface p-6 sm:p-7">
           <h2 className="text-[20px] font-semibold tracking-[-0.01em]">Pro</h2>
-          <p className="mt-2 min-h-[48px] text-[15px] leading-snug text-muted">For writers, analysts and communities who chart daily.</p>
+          <p className="mt-2 min-h-[48px] text-[15px] leading-snug text-muted">A 30-chart pack for analysts and communities.</p>
           <div className="mt-6 flex h-[60px] flex-col justify-end">
             <div className="flex items-baseline gap-2">
               <span className="text-[44px] font-semibold tracking-[-0.03em]">$1</span>
-              <span className="text-[14px] text-faint">/mo</span>
+              <span className="text-[14px] text-faint">one-time</span>
             </div>
           </div>
           <div className="mt-6 flex flex-col">
@@ -76,11 +76,11 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletE
         {/* Flo */}
         <article className="grid grid-rows-[auto_auto_auto_1fr] rounded-xl border border-line-strong bg-surface p-6 sm:p-7">
           <h2 className="text-[20px] font-semibold tracking-[-0.01em]">Flo</h2>
-          <p className="mt-2 min-h-[48px] text-[15px] leading-snug text-muted">Live data, refreshed continuously on every embed.</p>
+          <p className="mt-2 min-h-[48px] text-[15px] leading-snug text-muted">Unlimited charts for people who chart every day.</p>
           <div className="mt-6 flex h-[60px] flex-col justify-end">
             <div className="flex items-baseline gap-2">
               <span className="text-[44px] font-semibold tracking-[-0.03em]">$5</span>
-              <span className="text-[14px] text-faint">/mo</span>
+              <span className="text-[14px] text-faint">one-time</span>
             </div>
           </div>
           <div className="mt-6 flex flex-col">
@@ -104,9 +104,9 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletE
 
 const FREE = ['10 chart generations', 'Every chart type and both data sources', 'GIF + MP4 export', 'Embed snippets']
 
-const PRO = ['Unlimited chart generations', 'GIF + MP4 export on every chart', 'No Zimmer badge on embeds']
+const PRO = ['30 chart generations', 'Every chart type and both data sources', 'GIF + MP4 export', 'Embed snippets']
 
-const FLO = ['Everything in Pro', 'Live data refreshes on every embed', 'On-chain Solana pools deep coverage']
+const FLO = ['Unlimited chart generations', 'Every chart type and both data sources', 'GIF + MP4 export', 'Embed snippets']
 
 function Feature({ text }: { text: string }) {
   return (

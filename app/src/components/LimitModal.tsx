@@ -2,21 +2,26 @@ import React, { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowRight, Check, Copy, Key, Wallet, Xmark } from 'iconoir-react'
 
-import { paymentInfo, verifyPayment, type PaymentInfo } from '../data/api'
+import { paymentInfo, verifyPayment, type PaymentInfo, type PaymentPlan } from '../data/api'
 import type { WalletState } from '../wallet'
 
 type Props = {
   open: boolean
   onClose: () => void
-  onVerified: () => void
+  onVerified: (plan: 'pro' | 'flo') => void
   wallet: WalletState
 }
 
-type Choice = 'pay' | null
+type Choice = 'pro' | 'flo' | null
+
+const FALLBACK_PLANS: PaymentPlan[] = [
+  { id: 'pro', label: 'Pro', priceUsd: 1, charts: 30, unlimited: false, priceLamports: 10_000_000, priceSol: '0.01' },
+  { id: 'flo', label: 'Flo', priceUsd: 5, charts: null, unlimited: true, priceLamports: 50_000_000, priceSol: '0.05' },
+]
 
 /**
  * Limit-hit modal. The own-key option is visible but disabled as coming soon.
- * The only working path is a verified Solana payment.
+ * The working paths are the two verified Solana chart packs.
  */
 export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
   const [choice, setChoice] = useState<Choice>(null)
@@ -36,10 +41,17 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
 
   if (!open) return null
 
+  const plans = info?.plans?.length ? info.plans : FALLBACK_PLANS
+  const selected = plans.find((p) => p.id === choice) ?? null
+
   const checkPayment = async () => {
     const value = signature.trim()
     if (!wallet.address) {
       setPayError('Sign in first.')
+      return
+    }
+    if (!selected) {
+      setPayError('Pick a chart pack first.')
       return
     }
     if (value.length < 80) {
@@ -48,17 +60,15 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
     }
     setPayBusy(true)
     setPayError(null)
-    const res = await verifyPayment(wallet.address, value)
+    const res = await verifyPayment(wallet.address, value, selected.id)
     setPayBusy(false)
     if (!res.ok) {
       setPayError(res.error || 'Payment could not be verified.')
       return
     }
-    onVerified()
+    onVerified((res.plan ?? selected.id) as 'pro' | 'flo')
     onClose()
   }
-
-  const amountSol = info ? info.priceLamports / 1_000_000_000 : 0.01
 
   return (
     <div
@@ -71,7 +81,7 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
         initial={{ opacity: 0, y: 10, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-        className="relative max-h-[92dvh] w-full max-w-[480px] overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-[0_30px_70px_-30px_rgba(20,30,70,0.55)] sm:p-7"
+        className="relative max-h-[92dvh] w-full max-w-[500px] overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-[0_30px_70px_-30px_rgba(20,30,70,0.55)] sm:p-7"
       >
         <button
           onClick={onClose}
@@ -88,8 +98,8 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
           <h2 id="limit-title" className="mt-2 text-[20px] font-semibold tracking-[-0.01em] sm:text-[21px]">
             Keep charting with Solana
           </h2>
-          <p className="mx-auto mt-2 max-w-[360px] text-[13.5px] leading-relaxed text-muted">
-            You've used all 10 free charts. Pay once per chart to continue on Zimmer's model.
+          <p className="mx-auto mt-2 max-w-[370px] text-[13.5px] leading-relaxed text-muted">
+            You've used all 10 free charts. Pick a pack: Pro adds 30 charts, Flo is unlimited.
           </p>
         </div>
 
@@ -102,15 +112,21 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
             subtitle="Bring your own OpenRouter key."
           />
 
-          <Option
-            active={choice === 'pay'}
-            onClick={() => setChoice('pay')}
-            icon={<Wallet className="h-5 w-5" />}
-            title="Pay with Solana"
-            subtitle={`${amountSol} SOL - continue on Zimmer's model.`}
-          />
+          {plans.map((plan) => (
+            <Option
+              key={plan.id}
+              active={choice === plan.id}
+              onClick={() => {
+                setChoice(plan.id)
+                setPayError(null)
+              }}
+              icon={<Wallet className="h-5 w-5" />}
+              title={`${plan.label} - ${plan.unlimited ? 'Unlimited charts' : `${plan.charts} charts`}`}
+              subtitle={`${plan.priceSol} SOL (~$${plan.priceUsd}) one-time. Continue on Zimmer's model.`}
+            />
+          ))}
 
-          {choice === 'pay' && (
+          {selected && (
             <div className="rounded-xl border border-line bg-bg p-3 text-[12.5px]">
               {!info?.configured ? (
                 <p className="text-down">
@@ -122,7 +138,7 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[11px] font-medium uppercase tracking-wide text-faint">Send exactly</p>
-                      <p className="mt-0.5 font-mono text-[15px] font-medium text-ink">{amountSol} SOL</p>
+                      <p className="mt-0.5 font-mono text-[15px] font-medium text-ink">{selected.priceSol} SOL</p>
                       <p className="mt-2 text-[11px] font-medium uppercase tracking-wide text-faint">To</p>
                       <p className="mt-0.5 break-all font-mono text-[11.5px] leading-snug text-ink">{info.address}</p>
                     </div>
@@ -146,7 +162,7 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
                   <div className="mt-3 flex flex-wrap gap-2">
                     <a
                       className="btn btn-primary h-9 px-3 text-[12.5px]"
-                      href={`solana:${info.address}?amount=${amountSol}&label=Zimmer&message=Zimmer%20chart%20credit`}
+                      href={`solana:${info.address}?amount=${selected.priceSol}&label=Zimmer&message=Zimmer%20${encodeURIComponent(selected.label)}%20pack`}
                     >
                       <Wallet className="h-3.5 w-3.5" />
                       Open in wallet
@@ -181,7 +197,7 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
                     onClick={() => void checkPayment()}
                     disabled={payBusy}
                   >
-                    {payBusy ? 'Checking Solana...' : 'Verify payment'}
+                    {payBusy ? 'Checking Solana...' : `Verify ${selected.label} payment`}
                   </button>
                   <p className="mt-1.5 text-[11px] leading-snug text-faint">
                     Zimmer checks the transaction against {info.address?.slice(0, 4)}...

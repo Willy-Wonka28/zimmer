@@ -29,7 +29,8 @@ Replace the stub URLs with the deployed platform and MCP endpoint.
 - Frontend: TypeScript, React, Vite, Tailwind, Framer Motion, Iconoir. Light theme only.
 - Backend: TypeScript on Node. One shared pipeline serves the chat API and the MCP server.
 - Data: CoinGecko hosted MCP server, code mode via `search_docs` and `execute`.
-- Access: sign in with a Solana wallet for 10 free charts, then pay with a verified Solana transfer.
-- Output: animated chart, GIF/MP4, iframe embed, and the required attribution.
-
-No SQL. No script embeds. No real keys committed.
+- Access: sign in with a Solana wallet for 10 free charts, then buy a verified Solana pack:
+  Pro (30 charts) or Flo (unlimited).
+- Output: animated chart, real H.264 MP4, GIF, iframe embed, and the required attribution.
+- State: accounts, spent payment signatures, and chart artifacts persist under `DATA_DIR`
+  (mount a Railway volume at `/data`). With no `DATA_DIR`, state is memory-only.

@@ -36,15 +36,27 @@ export function ChartCard({ chart, interactive = true }: ChartCardProps) {
   const exportAs = async (format: 'gif' | 'mp4') => {
     setBusy(format)
     try {
-      const res = await fetch(`/api/charts/${encodeURIComponent(chart.id)}/export?format=${format}`)
+      const path = `/api/charts/${encodeURIComponent(chart.id)}/export?format=${format}`
+      let res = await fetch(path)
+      // Demo charts exist only in the browser; ask the server to render the
+      // posted spec instead of failing with "chart not found".
+      if (res.status === 404) {
+        res = await fetch(path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(chart),
+        })
+      }
       if (!res.ok) throw new Error('export failed')
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
       a.download = `${chart.id}.${format}`
+      document.body.append(a)
       a.click()
-      URL.revokeObjectURL(url)
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {
       /* keep the UI calm; a toast could live here */
     } finally {
@@ -148,12 +160,12 @@ export function AttributionFooter({ sourceKind }: { sourceKind: ChartSpec['sourc
   const href = sourceKind === 'coingecko' ? 'https://www.coingecko.com/en/api' : 'https://www.geckoterminal.com'
 
   return (
-    <div className="flex justify-end border-t border-line bg-white px-3 py-2.5 sm:px-4">
+    <div className="flex justify-center border-t border-line bg-white px-3 py-2.5 sm:px-4">
       <a
         href={href}
         target="_blank"
         rel="noreferrer noopener"
-        className="inline-flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[13px] text-faint transition-colors duration-200 ease-in-out hover:text-ink"
+        className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] text-faint transition-colors duration-200 ease-in-out hover:text-ink"
       >
         <span className="font-serif text-[16px] leading-none text-ink sm:text-[20px]">Zimmer</span>
         <span className="leading-none text-faint">;</span>

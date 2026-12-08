@@ -1,5 +1,5 @@
-@import url('https://api.fontshare.com/v2/css?f[]=switzer@400,500,600,700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap');
+﻿@import url('https://api.fontshare.com/v2/css?f[]=switzer@400,500,600,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@600&family=Space+Grotesk:wght@600&family=Plus+Jakarta+Sans:wght@600&family=DM+Sans:wght@600&family=Instrument+Sans:wght@600&family=Onest:wght@600&family=Bricolage+Grotesque:wght@600&display=swap');
 @import 'tailwindcss';
 
 :root {
@@ -171,7 +171,48 @@ svg {
   filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.85));
 }
 
-/* Hero: green highlight that sweeps across "live" like a cursor. */
+/* Header-only wordmark: a blue-to-sage sheen in the spirit of Google's gradient mark. */
+.glass-word--sage .glass-depth {
+  text-shadow:
+    0 1px 0 rgba(52, 92, 115, 0.35),
+    0 2px 0 rgba(52, 92, 115, 0.28),
+    0 3px 0 rgba(52, 92, 115, 0.22),
+    0 5px 0 rgba(52, 92, 115, 0.16),
+    0 12px 18px rgba(52, 92, 115, 0.18);
+}
+.glass-word--sage .glass-face {
+  background-image: linear-gradient(
+    110deg,
+    #345c73 0%,
+    #4f7580 18%,
+    #7a907f 38%,
+    #9db7a8 52%,
+    #7a907f 66%,
+    #345c73 86%,
+    #345c73 100%
+  );
+  background-size: 200% 100%;
+  background-position: 0% 50%;
+  -webkit-text-stroke: 0.5px rgba(255, 255, 255, 0.22);
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.65));
+  animation: glass-sheen 10s ease-in-out infinite alternate;
+}
+@keyframes glass-sheen {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-word--sage .glass-face {
+    animation: none;
+    background-position: 35% 50%;
+  }
+}
+
+/* Hero: a light-green highlighter sweeps across "live" once and stays. */
 .live-highlight {
   position: relative;
   display: inline-block;
@@ -184,115 +225,173 @@ svg {
   content: '';
   position: absolute;
   inset: 0.02em -0.02em;
-  background: #40aa19;
+  background: #7ed957;
   z-index: -1;
   transform-origin: left center;
-  animation: live-sweep 6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-}
-/* White text clipped to the green sweep, so the word stays readable at every frame. */
-.live-highlight::after {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  padding: inherit;
-  color: #fff;
-  z-index: 1;
-  pointer-events: none;
-  clip-path: inset(0 100% 0 0);
-  animation: live-reveal 6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  animation: live-sweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Hero: "animated" calmly morphs between sans and serif italic. */
+/* Hero: "animated" cycles through eight sans faces of matching weight.
+   The box is locked to the widest face (4.3002em at the hero size) and each
+   face is scaled to fill it, so the sentence never reflows. */
 .word-morph {
-  display: inline-grid;
+  display: inline-block;
+  width: 4.3002em;
+  text-align: center;
   vertical-align: baseline;
-  justify-items: center;
 }
-.word-morph > span {
-  grid-area: 1 / 1;
+.morph-word {
+  display: block;
+  white-space: nowrap;
+  animation-duration: 1s;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  animation-fill-mode: both;
+  will-change: transform, filter, clip-path;
 }
-.word-morph .morph-sans {
-  animation: morph-sans 7s ease-in-out infinite;
+/* Each multiplier normalises that face to the same rendered width at 66px:
+   measured widths were 270.02 / 278.72 / 279.13 / 283.41 / 283.81 / 276.81 /
+   269.75 / 282.69, all normalised to 283.81. */
+.morph-sans {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 1.051em;
+  animation-name: morph-sans;
 }
-.word-morph .morph-serif {
-  font-family: var(--font-serif);
-  font-style: italic;
-  letter-spacing: 0;
-  animation: morph-serif 7s ease-in-out infinite;
+.morph-manrope {
+  font-family: 'Manrope', sans-serif;
+  font-weight: 600;
+  font-size: 1.018em;
+  animation-name: morph-manrope;
+}
+.morph-grotesk {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+  font-size: 1.017em;
+  animation-name: morph-grotesk;
+}
+.morph-jakarta {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-weight: 600;
+  font-size: 1.001em;
+  animation-name: morph-jakarta;
+}
+.morph-dmsans {
+  font-family: 'DM Sans', sans-serif;
+  font-weight: 600;
+  font-size: 1em;
+  animation-name: morph-dmsans;
+}
+.morph-instrument {
+  font-family: 'Instrument Sans', sans-serif;
+  font-weight: 600;
+  font-size: 1.025em;
+  animation-name: morph-instrument;
+}
+.morph-onest {
+  font-family: 'Onest', sans-serif;
+  font-weight: 600;
+  font-size: 1.052em;
+  animation-name: morph-onest;
+}
+.morph-bricolage {
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-weight: 600;
+  font-size: 1.004em;
+  transform-origin: center 60%;
+  animation-name: morph-bricolage;
 }
 
 @keyframes live-sweep {
-  0%,
-  8% {
+  from {
     transform: scaleX(0);
   }
-  30%,
-  72% {
+  to {
     transform: scaleX(1);
-  }
-  92%,
-  100% {
-    transform: scaleX(0);
-  }
-}
-@keyframes live-reveal {
-  0%,
-  8% {
-    clip-path: inset(0 100% 0 0);
-  }
-  30%,
-  72% {
-    clip-path: inset(0 0 0 0);
-  }
-  92%,
-  100% {
-    clip-path: inset(0 100% 0 0);
   }
 }
 @keyframes morph-sans {
-  0%,
-  38% {
-    opacity: 1;
+  0% {
+    transform: translateY(0.14em);
   }
-  50%,
-  88% {
-    opacity: 0;
-  }
+  14%,
   100% {
-    opacity: 1;
+    transform: translateY(0);
   }
 }
-@keyframes morph-serif {
-  0%,
-  38% {
-    opacity: 0;
+@keyframes morph-manrope {
+  0% {
+    filter: blur(8px);
+    transform: scale(0.98);
   }
-  50%,
-  88% {
-    opacity: 1;
-  }
+  16%,
   100% {
-    opacity: 0;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+@keyframes morph-grotesk {
+  0% {
+    clip-path: inset(0 92% 0 0);
+  }
+  20%,
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes morph-jakarta {
+  0% {
+    transform: scale(0.94);
+  }
+  16%,
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes morph-dmsans {
+  0% {
+    transform: rotate(-6deg) translateY(0.1em);
+  }
+  16%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+}
+@keyframes morph-instrument {
+  0% {
+    transform: scaleX(0.84);
+  }
+  16%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+@keyframes morph-onest {
+  0% {
+    transform: translateX(-0.3em);
+  }
+  16%,
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes morph-bricolage {
+  0% {
+    transform: scale(0.92) perspective(600px) rotateX(-62deg);
+  }
+  18%,
+  100% {
+    transform: scale(1) perspective(600px) rotateX(0deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .live-highlight::before,
-  .live-highlight::after,
-  .word-morph .morph-sans,
-  .word-morph .morph-serif {
-    animation: none;
-  }
   .live-highlight::before {
+    animation: none;
     transform: scaleX(1);
   }
-  .live-highlight::after {
-    clip-path: inset(0 0 0 0);
-  }
-  .word-morph .morph-serif {
-    opacity: 0;
+  .morph-word {
+    animation: none;
+    opacity: 1;
   }
 }
 

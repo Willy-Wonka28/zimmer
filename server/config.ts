@@ -11,7 +11,14 @@ export function loadConfig(env = process.env) {
     publicBaseUrl: env.PUBLIC_BASE_URL || `http://localhost:${Number(env.PORT || 8787)}`,
     solanaRpcUrl: env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
     paymentWalletAddress: env.PAYMENT_WALLET_ADDRESS || env.SOLANA_TREASURY_ADDRESS || '',
-    paymentPriceLamports: Number(env.PAYMENT_PRICE_LAMPORTS || 10_000_000),
+    // Back-compat: PAYMENT_PRICE_LAMPORTS is the Pro pack price.
+    paymentPriceLamports: Number(env.PAYMENT_PRICE_LAMPORTS || env.PRO_PRICE_LAMPORTS || 10_000_000),
+    proPriceLamports: Number(env.PRO_PRICE_LAMPORTS || env.PAYMENT_PRICE_LAMPORTS || 10_000_000),
+    floPriceLamports: Number(env.FLO_PRICE_LAMPORTS || 50_000_000),
+    // Persistent state lives here (Railway volume mount, e.g. /data). Empty = memory only.
+    dataDir: env.DATA_DIR || '',
+    // Optional explicit ffmpeg binary. Defaults to the bundled @ffmpeg-installer build.
+    ffmpegPath: env.FFMPEG_PATH || '',
   }
 }
 
