@@ -6,8 +6,7 @@
   <img alt="React 18.3" src="https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black" />
   <img alt="Vite 6.4" src="https://img.shields.io/badge/Vite-6.4-646CFF?logo=vite&logoColor=white" />
   <img alt="TypeScript 5.9" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" />
-  <img alt="Node >=22" src="https://img.shields.io/badge/Node-%3E%3D22-339933?logo=node.js&logoColor=white" />
-  <img alt="Status: prototype" src="https://img.shields.io/badge/status-prototype-f4c25b" />
+  <img alt="Status: MVP" src="https://img.shields.io/badge/status-prototype-f4c25b" />
 </p>
 
 <p align="center">
