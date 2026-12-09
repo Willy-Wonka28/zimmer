@@ -46,17 +46,53 @@ export function createPipeline(deps) {
       const account = store.get(req.wallet)
       const generation = account.generationsUsed
 
-      // 2. Intent gate (using the cached CoinGecko MCP tool list).
-      const intent = await classifyIntent(req.prompt, { classify: llm?.classify })
-      if (!intent.answerable) {
-        // 3b. Decline is a normal chat message, never an error state.
+      // 2. Single-call OpenRouter planner (intent + params) when available;
+      //    otherwise fall back to classifyIntent + regex params.
+      const explicitCall = Boolean(req.chartType || req.params)
+      const requestedTopN = !explicitCall ? requestedLimit(req.prompt) : null
+      if (requestedTopN !== null && requestedTopN > 10) {
         return {
           ok: true,
           kind: 'decline',
-          text: intent.suggestion
-            ? `I can't chart that from CoinGecko/GeckoTerminal data. ${intent.suggestion}`
-            : "I can't chart that from CoinGecko/GeckoTerminal data.",
-          intent,
+          text: `Zimmer charts up to 10 tokens at a time (you asked for ${requestedTopN}). Try "top 10" instead.`,
+          intent: { answerable: false, branch: 'decline', tool: null, reason: 'exceeds 10-token cap' },
+        }
+      }
+
+      let planned: any = null
+      let intent: any = null
+      if (!explicitCall && typeof llm?.plan === 'function') {
+        try {
+          planned = await llm.plan(req.prompt)
+        } catch {
+          planned = null
+        }
+        if (planned?.action === 'decline_request') {
+          return {
+            ok: true,
+            kind: 'decline',
+            text: planned.suggestion ? `${planned.reason} ${planned.suggestion}` : planned.reason,
+            intent: { answerable: false, branch: 'decline', tool: null, reason: planned.reason },
+          }
+        }
+        if (planned?.action === 'generate_chart') {
+          const plannedTool = toolForChart(planned.chartType, planned.params)
+          intent = { answerable: true, branch: 'answer', tool: plannedTool, reason: 'planned via OpenRouter' }
+        }
+      }
+
+      if (!intent) {
+        intent = await classifyIntent(req.prompt, { classify: llm?.classify })
+        if (!intent.answerable) {
+          // 3b. Decline is a normal chat message, never an error state.
+          return {
+            ok: true,
+            kind: 'decline',
+            text: intent.suggestion
+              ? `I can't chart that from CoinGecko/GeckoTerminal data. ${intent.suggestion}`
+              : "I can't chart that from CoinGecko/GeckoTerminal data.",
+            intent,
+          }
         }
       }
 
@@ -77,35 +113,7 @@ export function createPipeline(deps) {
         return { ok: false, kind: 'limit', quota, intent, remaining: 0 }
       }
 
-      // 3a. Resolve parameters (OpenRouter planner when available, else regex) and validate.
-      const explicitCall = Boolean(req.chartType || req.params)
-      const requestedTopN = !explicitCall ? requestedLimit(req.prompt) : null
-      if (requestedTopN !== null && requestedTopN > 10) {
-        return {
-          ok: true,
-          kind: 'decline',
-          text: `Zimmer charts up to 10 tokens at a time (you asked for ${requestedTopN}). Try "top 10" instead.`,
-          intent,
-        }
-      }
-
-      let planned: any = null
-      if (!explicitCall && typeof llm?.plan === 'function') {
-        try {
-          planned = await llm.plan(req.prompt)
-        } catch {
-          planned = null
-        }
-      }
-      if (planned?.action === 'decline_request') {
-        return {
-          ok: true,
-          kind: 'decline',
-          text: planned.suggestion ? `${planned.reason} ${planned.suggestion}` : planned.reason,
-          intent,
-        }
-      }
-
+      // 3a. Validate resolved parameters (structured, never a query string).
       const chartType = req.chartType ?? planned?.chartType ?? chartTypeForPrompt(req.prompt)
       const params = req.params ?? planned?.params ?? paramsForPrompt(req.prompt, chartType)
       const titleOverride = req.title ?? planned?.title
@@ -145,15 +153,20 @@ export function createPipeline(deps) {
         insight = { ...insight, ...candleInsight(data.candles) }
       }
 
-      // 5. LLM only phrases the pre-computed insight.
+      // 5. Caption: when llm.plan already ran (1-call mode), use deterministic
+      //    computed caption to keep total OpenRouter calls at 1 per chart.
       const captionPrompt = buildInsightPrompt(CAPTION_TEMPLATE, insight)
       let caption
-      try {
-        caption =
-          typeof llm?.phrase === 'function' ? await llm.phrase(captionPrompt) : defaultCaption(insight)
-      } catch {
-        // An LLM call can fail or be rate limited; the computed caption is always safe.
+      if (planned?.action === 'generate_chart') {
         caption = defaultCaption(insight)
+      } else {
+        try {
+          caption =
+            typeof llm?.phrase === 'function' ? await llm.phrase(captionPrompt) : defaultCaption(insight)
+        } catch {
+          // An LLM call can fail or be rate limited; the computed caption is always safe.
+          caption = defaultCaption(insight)
+        }
       }
 
       // Attribution baked into the render step from the actual source.

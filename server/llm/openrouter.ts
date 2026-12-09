@@ -14,7 +14,7 @@
 import { zimmerToolDefinitions } from '../mcp/tools.ts'
 
 const SYSTEM_CLASSIFY = `You are Zimmer's intent gate. Decide whether the user's request can be answered with one of the available CoinGecko / GeckoTerminal data tools.
-Return ONLY JSON: {"answerable": boolean, "tool": string|null, "reason": string}.
+Output raw JSON ONLY — no markdown, no \`\`\`json fences, no prose: {"answerable": boolean, "tool": string|null, "reason": string}.
 - Pick a tool name from the list, exactly as spelled.
 - Specialised chart requests (candles/OHLCV/pool) -> get_pool_ohlcv.
 - Solana market-cap history / bar race -> get_coin_market_chart.
@@ -25,7 +25,7 @@ Return ONLY JSON: {"answerable": boolean, "tool": string|null, "reason": string}
 const SYSTEM_CAPTION = `You are Zimmer's chart caption writer. You are given a handful of already-computed numbers. Write ONE short sentence (max 22 words) that explains what they mean. Use only the numbers provided. Never invent or recalculate a number. No financial advice.`
 
 const SYSTEM_PLAN = `You are Zimmer's chart planner. Translate the user's request into one structured CoinGecko / GeckoTerminal chart call, OR decline concisely if it cannot be charted.
-Return ONLY JSON:
+Output raw JSON ONLY — no markdown, no \`\`\`json fences, no extra text:
 - To chart: {"action": "generate_chart", "chart_type": "bar_race"|"bubble"|"line"|"candlestick", "params": {...}, "title": string}
 - To decline: {"action": "decline_request", "reason": string, "suggestion": string}
 Rules:
@@ -33,6 +33,20 @@ Rules:
 - For "top N memecoins" / category rankings, use chart_type="bar_race" with {"category": "meme-token", "limit": N, "days": 90, "metric": "market_cap"} (N <= 10).
 - Use CoinGecko categories like "meme-token", "solana-meme-coins", "layer-1", "decentralized-finance-defi", "artificial-intelligence" when appropriate.
 - Keep decline reasons and suggestions brief (1-2 short sentences).`
+
+/** Strip markdown code fences / prose if a model ignores response_format. */
+function parseJson(raw: string) {
+  const trimmed = String(raw ?? '').trim()
+  const unfenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim()
+  try {
+    return JSON.parse(unfenced)
+  } catch {
+    const start = unfenced.indexOf('{')
+    const end = unfenced.lastIndexOf('}')
+    if (start >= 0 && end > start) return JSON.parse(unfenced.slice(start, end + 1))
+    throw new Error('OpenRouter returned invalid JSON')
+  }
+}
 
 /** Normalise the many ways keys can arrive into one clean, ordered list. */
 function normalizeKeys({ apiKey, apiKeys }: { apiKey?: string; apiKeys?: string[] }) {
@@ -139,7 +153,7 @@ export function createLlm({
         ],
         { json: true, maxTokens: 160 },
       )
-      const parsed = JSON.parse(raw)
+      const parsed = parseJson(raw)
       return {
         answerable: parsed.answerable === true,
         tool: typeof parsed.tool === 'string' ? parsed.tool : null,
@@ -164,7 +178,7 @@ export function createLlm({
         ],
         { json: true, maxTokens: 280 },
       )
-      const parsed = JSON.parse(raw)
+      const parsed = parseJson(raw)
       if (parsed?.action === 'decline_request') {
         return {
           action: 'decline_request' as const,
