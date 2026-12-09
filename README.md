@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://zimmer.example">Website</a> ·
-  <a href="https://zimmer.example/mcp">MCP Endpoint</a> ·
+  <a href="https://zimmered.vercel.app">Website</a> ·
+  <a href="https://zimmer-prod.up.railway.app/mcp">MCP Endpoint</a> ·
   <a href="">Video Demo</a>
 </p>
 
@@ -35,10 +35,9 @@ clearly labelled demo data.
 
 ## Links
 
-- Platform (stub): <https://zimmer.example>
-- MCP endpoint (stub): <https://zimmer.example/mcp>
-
-Replace the stub URLs with the deployed platform and MCP endpoint.
+- Platform: <https://zimmered.vercel.app>
+- MCP endpoint: <https://zimmer-prod.up.railway.app/mcp>
+- API / Embeds backend: <https://zimmer-prod.up.railway.app>
 
 ## Under the hood
 
