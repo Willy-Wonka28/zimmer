@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="app/public/brand/banner.png" alt="Zimmer: type what you want to see, get a live animated crypto chart" width="100%" />
-</p>
+![Zimmer: type what you want to see, get a live animated crypto chart](app/public/brand/banner.png)
 
 <p align="center">
   <img alt="React 18.3" src="https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black" />
