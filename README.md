@@ -10,8 +10,6 @@
 </p>
 
 <p align="center">
-  <a href="https://zimmer.example">Website</a> ·
-  <a href="https://zimmer.example/mcp">MCP Endpoint</a> ·
   <a href="">Video Demo</a>
 </p>
 
@@ -32,13 +30,6 @@ Sign in with a wallet, then paste any of these:
 With a key configured, these use CoinGecko market/OHLCV history, GeckoTerminal pool OHLCV & liquidity,
 on-chain token holder history (Analyst+ tier), and trending Solana pools. With no key, the app uses
 clearly labelled demo data.
-
-## Links
-
-- Platform (stub): <https://zimmer.example>
-- MCP endpoint (stub): <https://zimmer.example/mcp>
-
-Replace the stub URLs with the deployed platform and MCP endpoint.
 
 ## Under the hood
 
