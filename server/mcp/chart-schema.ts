@@ -16,18 +16,33 @@ const inRange = (v, lo, hi) => isInt(v) && v >= lo && v <= hi
 export const CHART_PARAM_SCHEMAS = {
   bar_race: {
     description:
-      'Animated bar-chart race of Solana-ecosystem memecoin market caps over time.',
+      'Animated horizontal bar-chart race of up to 10 coins (explicit coins list OR a CoinGecko category like "meme-token").',
     fields: {
-      coins: { type: 'string[]', min: 2, max: 12, required: true },
+      coins: { type: 'string[]', min: 2, max: 10, required: false },
+      category: { type: 'string', required: false },
+      limit: { type: 'integer', min: 2, max: 10, required: false },
       days: { type: 'integer', min: 7, max: 365, required: true },
       metric: { type: 'string', enum: ['market_cap'], required: true },
     },
     validate(p) {
       const errors = []
-      if (!Array.isArray(p.coins) || p.coins.length < 2 || p.coins.length > 12) {
-        errors.push('coins must be an array of 2–12 coin ids')
-      } else if (!p.coins.every(isString)) {
-        errors.push('coins entries must be non-empty strings')
+      const hasCoins = p.coins !== undefined
+      const hasCat = p.category !== undefined
+      if (!hasCoins && !hasCat) {
+        errors.push('coins (2–10) or category is required')
+      }
+      if (hasCoins) {
+        if (!Array.isArray(p.coins) || p.coins.length < 2 || p.coins.length > 10) {
+          errors.push('coins must be an array of 2–10 coin ids')
+        } else if (!p.coins.every(isString)) {
+          errors.push('coins entries must be non-empty strings')
+        }
+      }
+      if (hasCat && !isString(p.category)) {
+        errors.push('category must be a non-empty string')
+      }
+      if (p.limit !== undefined && !inRange(p.limit, 2, 10)) {
+        errors.push('limit must be an integer 2–10')
       }
       if (!inRange(p.days, 7, 365)) errors.push('days must be an integer 7–365')
       if (p.metric !== 'market_cap') errors.push("metric must be 'market_cap'")
@@ -144,7 +159,8 @@ export function chartParamsJsonSchema() {
     type: 'object',
     description: 'Chart-type-specific parameters. Validated against CHART_PARAM_SCHEMAS.',
     properties: {
-      coins: { type: 'array', items: { type: 'string' } },
+      coins: { type: 'array', items: { type: 'string' }, maxItems: 10 },
+      category: { type: 'string' },
       days: { type: 'integer', minimum: 7, maximum: 365 },
       metric: {
         type: 'string',

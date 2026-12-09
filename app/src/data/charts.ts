@@ -1,10 +1,10 @@
 export type SeriesColor = 'blue' | 'violet' | 'pink' | 'teal'
 export type SourceKind = 'coingecko' | 'geckoterminal'
 
-export type ChartSeries = { label: string; color: SeriesColor; values: number[] }
+export type ChartSeries = { label: string; color: SeriesColor; image?: string; values: number[] }
 export type ChartCandle = { t: number; o: number; h: number; l: number; c: number; v: number }
 export type ChartBubble = { label: string; x: number; y: number; r: number; color: SeriesColor }
-export type ChartRaceFrame = { label: string; items: { label: string; value: number; color: SeriesColor }[] }
+export type ChartRaceFrame = { label: string; items: { label: string; value: number; color: SeriesColor; image?: string }[] }
 
 export type ChartSpec = {
   id: string

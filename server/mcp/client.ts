@@ -88,16 +88,41 @@ export function codeForTool(tool, params) {
   return { ohlc };
 }`
     }
-    case 'get_coins_market_chart':
-      return `async function run(client) {
-  const ids = ${JSON.stringify(params.coins)};
+    case 'get_coins_market_chart': {
+      const limit = Math.min(Math.max(Number(params.limit ?? 10), 2), 10)
+      if (params.category) {
+        return `async function run(client) {
+  const markets = await client.coins.markets.get({
+    vs_currency: 'usd',
+    category: ${q(params.category)},
+    order: 'market_cap_desc',
+    per_page: ${limit},
+    page: 1
+  });
   const out = [];
-  for (const id of ids) {
-    const data = await client.coins.marketChart.get(id, { vs_currency: 'usd', days: ${q(String(params.days))} });
-    out.push({ id, market_caps: data.market_caps });
+  for (const m of (markets || []).slice(0, ${limit})) {
+    const data = await client.coins.marketChart.get(m.id, { vs_currency: 'usd', days: ${q(String(params.days))} });
+    out.push({ id: m.id, symbol: m.symbol, image: m.image, market_caps: data.market_caps });
   }
   return { series: out };
 }`
+      }
+      const coins = (Array.isArray(params.coins) ? params.coins : []).slice(0, 10)
+      return `async function run(client) {
+  const ids = ${JSON.stringify(coins)};
+  let meta = {};
+  try {
+    const markets = await client.coins.markets.get({ vs_currency: 'usd', ids: ids.join(',') });
+    for (const m of markets || []) meta[m.id] = { symbol: m.symbol, image: m.image };
+  } catch {}
+  const out = [];
+  for (const id of ids) {
+    const data = await client.coins.marketChart.get(id, { vs_currency: 'usd', days: ${q(String(params.days))} });
+    out.push({ id, symbol: meta[id]?.symbol, image: meta[id]?.image, market_caps: data.market_caps });
+  }
+  return { series: out };
+}`
+    }
     case 'get_trending_pools': {
       const network = params.network ?? 'solana'
       return `async function run(client) {
@@ -183,8 +208,9 @@ function normalizeExecute(tool, result, params) {
       const rows = Array.isArray(payload?.series) ? payload.series : []
       const normalized = rows
         .map((row, i) => ({
-          label: displayCoin(row.id),
+          label: row.symbol ? String(row.symbol).toUpperCase() : displayCoin(row.id),
           color: ['violet', 'teal', 'pink', 'blue'][i % 4],
+          ...(typeof row.image === 'string' && row.image ? { image: row.image } : {}),
           values: toPairs(row.market_caps).map((p) => p[1]),
           timestamps: toPairs(row.market_caps).map((p) => p[0]),
         }))
@@ -290,7 +316,11 @@ function labelFromTs(ts, hours = false) {
 function displayCoin(id) {
   return String(id)
     .replace('jupiter-exchange-solana', 'JUP')
+    .replace('cat-in-a-dogs-world', 'MEW')
+    .replace('official-trump', 'TRUMP')
     .replace('dogwifcoin', 'WIF')
+    .replace('shiba-inu', 'SHIB')
+    .replace('dogecoin', 'DOGE')
     .replace('bonk', 'BONK')
     .replace('solana', 'SOL')
     .toUpperCase()
@@ -340,12 +370,27 @@ export function createDemoMcpClient() {
         return { series, xLabels: labelsFromNow(n) }
       }
       if (tool === 'get_coins_market_chart') {
-        const coins = Array.isArray(params.coins) ? params.coins : ['bonk', 'dogwifcoin', 'jupiter-exchange-solana']
+        const memeDefaults = [
+          'dogecoin',
+          'shiba-inu',
+          'pepe',
+          'bonk',
+          'dogwifcoin',
+          'floki',
+          'popcat',
+          'brett',
+          'cat-in-a-dogs-world',
+          'official-trump',
+        ]
+        const limit = Math.min(Math.max(Number(params.limit ?? 10), 2), 10)
+        const coins = Array.isArray(params.coins)
+          ? params.coins.slice(0, 10)
+          : memeDefaults.slice(0, limit)
         const n = Math.min(params.days ?? 30, 90)
         const seriesList = coins.map((id, i) => ({
           label: displayCoin(id),
           color: ['violet', 'teal', 'pink', 'blue'][i % 4],
-          values: walk(seed + i * 97, n, 100 - i * 12),
+          values: walk(seed + i * 97, n, Math.max(10, 120 - i * 11)),
         }))
         return { series: seriesList[0].values, seriesList, xLabels: labelsFromNow(n) }
       }

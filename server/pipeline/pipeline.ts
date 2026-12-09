@@ -77,19 +77,69 @@ export function createPipeline(deps) {
         return { ok: false, kind: 'limit', quota, intent, remaining: 0 }
       }
 
-      // 3a. Resolve parameters and validate (structured, never a query string).
-      const chartType = req.chartType ?? chartTypeForPrompt(req.prompt)
-      const params = req.params ?? paramsForPrompt(req.prompt, chartType)
+      // 3a. Resolve parameters (OpenRouter planner when available, else regex) and validate.
+      const explicitCall = Boolean(req.chartType || req.params)
+      const requestedTopN = !explicitCall ? requestedLimit(req.prompt) : null
+      if (requestedTopN !== null && requestedTopN > 10) {
+        return {
+          ok: true,
+          kind: 'decline',
+          text: `Zimmer charts up to 10 tokens at a time (you asked for ${requestedTopN}). Try "top 10" instead.`,
+          intent,
+        }
+      }
+
+      let planned: any = null
+      if (!explicitCall && typeof llm?.plan === 'function') {
+        try {
+          planned = await llm.plan(req.prompt)
+        } catch {
+          planned = null
+        }
+      }
+      if (planned?.action === 'decline_request') {
+        return {
+          ok: true,
+          kind: 'decline',
+          text: planned.suggestion ? `${planned.reason} ${planned.suggestion}` : planned.reason,
+          intent,
+        }
+      }
+
+      const chartType = req.chartType ?? planned?.chartType ?? chartTypeForPrompt(req.prompt)
+      const params = req.params ?? planned?.params ?? paramsForPrompt(req.prompt, chartType)
+      const titleOverride = req.title ?? planned?.title
       const check = validateChartRequest(chartType, params)
       if (!check.ok) {
+        if (!explicitCall) {
+          return {
+            ok: true,
+            kind: 'decline',
+            text: `I couldn't map that cleanly (${check.errors[0]}). Zimmer supports up to 10 tokens per chart.`,
+            intent,
+          }
+        }
         return { ok: false, kind: 'invalid', errors: check.errors, intent }
       }
 
       // 4. Fetch data through CoinGecko MCP. Source flag comes from the chart type + params.
       const source = sourceForRequest(chartType, params)
       const tool = toolForChart(chartType, params)
-      const raw = await deps.mcpClient.call(tool, params)
-      const data = normalizeData(raw, chartType, params)
+      let data
+      try {
+        const raw = await deps.mcpClient.call(tool, params)
+        data = normalizeData(raw, chartType, params)
+      } catch (err) {
+        if (!explicitCall) {
+          return {
+            ok: true,
+            kind: 'decline',
+            text: `CoinGecko didn't return usable chart data for that request. Try a known coin, category, or Solana pool.`,
+            intent,
+          }
+        }
+        throw err
+      }
       let insight = computeInsight(data.series)
       if (chartType === 'candlestick' && data.candles?.length) {
         insight = { ...insight, ...candleInsight(data.candles) }
@@ -108,7 +158,7 @@ export function createPipeline(deps) {
 
       // Attribution baked into the render step from the actual source.
       const attribution = pickAttribution(source)
-      const chart = buildChart({ chartType, params, data, source, title: req.title, insight })
+      const chart = buildChart({ chartType, params, data, source, title: titleOverride, insight })
       const id = chart.id
 
       const gif = deps.artifacts?.get(id)?.gif ?? renderGif(chart, attribution)
@@ -131,7 +181,7 @@ export function createPipeline(deps) {
       const refresh = {
         chartType,
         params,
-        title: req.title ?? null,
+        title: titleOverride ?? null,
         source,
         tool,
         lastFetchedAt: Date.now(),
@@ -269,6 +319,7 @@ function normalizeData(raw, chartType, params) {
         .map((s, i) => ({
           label: String(s.label ?? `Series ${i + 1}`),
           color: s.color ?? COLORS[i % COLORS.length],
+          ...(typeof s.image === 'string' && s.image ? { image: s.image } : {}),
           values: numericSeries(s.values ?? s.series),
         }))
         .filter((s) => s.values.length > 1)
@@ -340,6 +391,7 @@ function buildRaceFrames(seriesList, timestamps) {
         label: s.label,
         value: s.values[s.values.length - n + i],
         color: s.color,
+        ...(s.image ? { image: s.image } : {}),
       }))
       .sort((a, b) => b.value - a.value)
     return {
@@ -401,7 +453,7 @@ function buildChart({ chartType, params, data, source, title, insight }) {
 
   const series =
     chartType === 'bar_race' && data.seriesList
-      ? data.seriesList.slice(0, 8)
+      ? data.seriesList.slice(0, 10)
       : [
           {
             label: seriesLabel(chartType, params),
@@ -509,6 +561,13 @@ function chartTypeForPrompt(prompt) {
   return 'line'
 }
 
+function requestedLimit(prompt: string): number | null {
+  const m = String(prompt ?? '').match(/\btop\s+(\d+)\b/i)
+  if (!m) return null
+  const n = Number(m[1])
+  return Number.isInteger(n) ? n : null
+}
+
 function paramsForPrompt(prompt, chartType) {
   const p = String(prompt ?? '').toLowerCase()
   const days = /7|week/.test(p) ? 7 : /90|quarter/.test(p) ? 90 : /year|365/.test(p) ? 365 : 30
@@ -533,6 +592,15 @@ function paramsForPrompt(prompt, chartType) {
     return { coins: ['solana', 'bonk', 'dogwifcoin', 'jupiter-exchange-solana'], window: '7d' }
   }
   if (chartType === 'bar_race') {
+    const topN = requestedLimit(p)
+    if (topN !== null && topN >= 2 && topN <= 10) {
+      return {
+        category: /meme/.test(p) ? 'meme-token' : 'solana-ecosystem',
+        limit: topN,
+        days,
+        metric: 'market_cap',
+      }
+    }
     return { coins: ['bonk', 'dogwifcoin', 'jupiter-exchange-solana'], days, metric: 'market_cap' }
   }
   if (/holder/.test(p)) {

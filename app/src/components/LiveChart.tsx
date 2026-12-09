@@ -15,10 +15,11 @@ const EASE = [0.23, 1, 0.32, 1] as const
 
 export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
   const reduce = useReducedMotion()
-  const H = compact ? 120 : 260
+  const frames = chart.frames
+  const raceRows = frames?.[0]?.items?.length ?? 0
+  const H = compact ? 120 : chart.kind === 'bar' && raceRows > 0 ? Math.max(260, Math.min(raceRows, 10) * 36) : 260
   const [hover, setHover] = useState<number | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
-  const frames = chart.frames
   const [frameIndex, setFrameIndex] = useState(0)
 
   const n = chart.xLabels.length
@@ -273,15 +274,27 @@ function BarRace({
 }) {
   if (!frame) return null
   const maxValue = Math.max(...frames.flatMap((f) => f.items.map((i) => i.value)), 1)
-  const rows = Math.max(frame.items.length, 1)
+  const items = frame.items.slice(0, 10)
+  const rows = Math.max(items.length, 1)
   const rowH = H / rows
-  const gutter = 58
+  const radius = Math.min(10, Math.max(7, rowH * 0.28))
+  const gutter = 84
   const maxBar = W - gutter - 78
 
   return (
     <g>
-      {frame.items.map((item, rank) => {
+      <defs>
+        {items.map((item, idx) => (
+          <clipPath key={`clip-${item.label}`} id={`race-clip-${idx}`}>
+            <circle cx={radius + 2} cy={rowH * 0.5} r={radius} />
+          </clipPath>
+        ))}
+      </defs>
+      {items.map((item, rank) => {
         const width = Math.max(4, (item.value / maxValue) * maxBar)
+        const strokeColor = colorVar(item.color)
+        const cx = radius + 2
+        const cy = rowH * 0.5
         return (
           <motion.g
             key={item.label}
@@ -290,16 +303,33 @@ function BarRace({
             transition={{ duration: reduce ? 0 : 0.6, ease: EASE }}
           >
             <rect x={0} y={rowH * 0.16} width={W} height={rowH * 0.68} rx={4} fill="var(--sunken)" opacity={0.35} />
+            <circle cx={cx} cy={cy} r={radius} fill="var(--surface)" />
+            {item.image ? (
+              <image
+                href={item.image}
+                x={cx - radius}
+                y={cy - radius}
+                width={radius * 2}
+                height={radius * 2}
+                clipPath={`url(#race-clip-${rank})`}
+                preserveAspectRatio="xMidYMid slice"
+              />
+            ) : (
+              <text x={cx} y={cy + 3.5} textAnchor="middle" fontSize={9} fontWeight={700} fill={strokeColor}>
+                {item.label.slice(0, 2)}
+              </text>
+            )}
+            <circle cx={cx} cy={cy} r={radius} fill="none" stroke={strokeColor} strokeWidth={1} />
             <motion.rect
               x={gutter}
               y={rowH * 0.16}
               height={rowH * 0.68}
               rx={4}
-              fill={colorVar(item.color)}
+              fill={strokeColor}
               animate={{ width }}
               transition={{ duration: reduce ? 0 : 0.6, ease: EASE }}
             />
-            <text x={0} y={rowH * 0.5 + 4} fontSize={11.5} fontWeight={600} fill="var(--ink)">
+            <text x={cx + radius + 7} y={rowH * 0.5 + 4} fontSize={11.5} fontWeight={600} fill="var(--ink)">
               {item.label}
             </text>
             <motion.text

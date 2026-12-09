@@ -36,7 +36,7 @@ export type ChartLike = {
   series?: Array<{ label?: string; color?: string; values?: number[] }>
   candles?: Array<{ t?: number; o: number; h: number; l: number; c: number; v?: number }>
   bubbles?: Array<{ label?: string; x: number; y: number; r: number; color?: string }>
-  frames?: Array<{ label?: string; items?: Array<{ label?: string; value: number; color?: string }> }>
+  frames?: Array<{ label?: string; items?: Array<{ label?: string; value: number; color?: string; image?: string }> }>
   insight?: { deltaPct?: number; sharpMove?: boolean; maxCandleMovePct?: number }
   values?: number[]
 }
@@ -376,29 +376,37 @@ function renderBubbles(chart: ChartLike, ctx: any) {
 }
 
 function renderBarRace(chart: ChartLike, progress: number, ctx: any) {
-  const { x0, x1, y0, y1, plotW, font, mono } = ctx
+  const { x0, y0, y1, plotW, font, mono } = ctx
   const frames = chart.frames ?? []
   if (!frames.length) return ''
   const fi = Math.min(frames.length - 1, Math.floor(progress * frames.length))
   const frame = frames[fi]
-  const items = frame.items ?? []
+  const items = (frame.items ?? []).slice(0, 10)
   const maxValue = Math.max(...frames.flatMap((f) => f.items?.map((i) => i.value) ?? []), 1)
   const rowH = (y1 - y0) / Math.max(items.length, 1)
-  const gutter = 64
+  const r = Math.min(11, Math.max(7, rowH * 0.28))
+  const gutter = 94
   const maxBar = plotW - gutter - 88
   return items
     .map((item, rank) => {
       const width = Math.max(4, (item.value / maxValue) * maxBar)
+      const stroke = colorOf(item.color)
+      const cx = x0 + r + 2
+      const cy = y0 + rank * rowH + rowH * 0.5
+      const clipId = `svg-race-clip-${rank}`
+      const avatar = item.image
+        ? `<defs><clipPath id="${clipId}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath></defs><image href="${esc(item.image)}" x="${cx - r}" y="${cy - r}" width="${r * 2}" height="${r * 2}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice"/>`
+        : `<text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-family="${font}" font-size="9" font-weight="700" fill="${stroke}">${esc((item.label || '').slice(0, 2))}</text>`
       return `<g><rect x="${x0}" y="${y0 + rank * rowH + rowH * 0.16}" width="${plotW}" height="${
         rowH * 0.68
-      }" rx="4" fill="${COLORS.line}" opacity="0.35"/><rect x="${x0 + gutter}" y="${
+      }" rx="4" fill="${COLORS.line}" opacity="0.35"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="${COLORS.surface}"/>${avatar}<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${stroke}" stroke-width="1"/><rect x="${x0 + gutter}" y="${
         y0 + rank * rowH + rowH * 0.16
-      }" width="${width}" height="${rowH * 0.68}" rx="4" fill="${colorOf(item.color)}"/><text x="${x0}" y="${
-        y0 + rank * rowH + rowH * 0.5 + 4
+      }" width="${width}" height="${rowH * 0.68}" rx="4" fill="${stroke}"/><text x="${cx + r + 8}" y="${
+        cy + 4
       }" font-family="${font}" font-size="13" font-weight="600" fill="${COLORS.ink}">${esc(
         item.label || '',
       )}</text><text x="${x0 + gutter + width + 8}" y="${
-        y0 + rank * rowH + rowH * 0.5 + 4
+        cy + 4
       }" font-family="${mono}" font-size="12" fill="${COLORS.muted}">${esc(formatValue(item.value, chart.unit, true))}</text></g>`
     })
     .join('')

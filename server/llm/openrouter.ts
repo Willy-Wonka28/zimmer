@@ -11,6 +11,8 @@
  * until a key succeeds or every key has been tried for this call.
  */
 
+import { zimmerToolDefinitions } from '../mcp/tools.ts'
+
 const SYSTEM_CLASSIFY = `You are Zimmer's intent gate. Decide whether the user's request can be answered with one of the available CoinGecko / GeckoTerminal data tools.
 Return ONLY JSON: {"answerable": boolean, "tool": string|null, "reason": string}.
 - Pick a tool name from the list, exactly as spelled.
@@ -21,6 +23,16 @@ Return ONLY JSON: {"answerable": boolean, "tool": string|null, "reason": string}
 - Never answer with data tools for poems, opinions, predictions, financial advice, transactions, SQL, or anything outside market/on-chain data.`
 
 const SYSTEM_CAPTION = `You are Zimmer's chart caption writer. You are given a handful of already-computed numbers. Write ONE short sentence (max 22 words) that explains what they mean. Use only the numbers provided. Never invent or recalculate a number. No financial advice.`
+
+const SYSTEM_PLAN = `You are Zimmer's chart planner. Translate the user's request into one structured CoinGecko / GeckoTerminal chart call, OR decline concisely if it cannot be charted.
+Return ONLY JSON:
+- To chart: {"action": "generate_chart", "chart_type": "bar_race"|"bubble"|"line"|"candlestick", "params": {...}, "title": string}
+- To decline: {"action": "decline_request", "reason": string, "suggestion": string}
+Rules:
+- Max 10 tokens/coins per chart. If the user asks for more than 10 (e.g. top 15 or top 20), decline_request concisely and suggest top 10.
+- For "top N memecoins" / category rankings, use chart_type="bar_race" with {"category": "meme-token", "limit": N, "days": 90, "metric": "market_cap"} (N <= 10).
+- Use CoinGecko categories like "meme-token", "solana-meme-coins", "layer-1", "decentralized-finance-defi", "artificial-intelligence" when appropriate.
+- Keep decline reasons and suggestions brief (1-2 short sentences).`
 
 /** Normalise the many ways keys can arrive into one clean, ordered list. */
 function normalizeKeys({ apiKey, apiKeys }: { apiKey?: string; apiKeys?: string[] }) {
@@ -49,7 +61,7 @@ export function createLlm({
 } = {}) {
   const keys = normalizeKeys({ apiKey, apiKeys })
   if (keys.length === 0) {
-    return { enabled: false, keyCount: 0, classify: undefined, phrase: undefined }
+    return { enabled: false, keyCount: 0, classify: undefined, phrase: undefined, plan: undefined }
   }
 
   // Shared round-robin cursor: a 429 advances it so the next call (and the
@@ -142,6 +154,33 @@ export function createLlm({
         ],
         { maxTokens: 80 },
       )
+    },
+    async plan(prompt: string) {
+      const schemaSummary = JSON.stringify(zimmerToolDefinitions())
+      const raw = await chat(
+        [
+          { role: 'system', content: `${SYSTEM_PLAN}\n\nTool schemas:\n${schemaSummary}` },
+          { role: 'user', content: prompt },
+        ],
+        { json: true, maxTokens: 280 },
+      )
+      const parsed = JSON.parse(raw)
+      if (parsed?.action === 'decline_request') {
+        return {
+          action: 'decline_request' as const,
+          reason: typeof parsed.reason === 'string' ? parsed.reason : "I can't chart that from CoinGecko/GeckoTerminal data.",
+          suggestion: typeof parsed.suggestion === 'string' ? parsed.suggestion : undefined,
+        }
+      }
+      if (parsed?.action === 'generate_chart' && typeof parsed.chart_type === 'string' && parsed.params) {
+        return {
+          action: 'generate_chart' as const,
+          chartType: parsed.chart_type,
+          params: parsed.params,
+          title: typeof parsed.title === 'string' ? parsed.title : undefined,
+        }
+      }
+      return null
     },
   }
 }
