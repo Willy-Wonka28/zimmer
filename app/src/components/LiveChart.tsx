@@ -15,7 +15,7 @@ const EASE = [0.23, 1, 0.32, 1] as const
 
 export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
   const reduce = useReducedMotion()
-  const H = compact ? 150 : 260
+  const H = compact ? 120 : 260
   const [hover, setHover] = useState<number | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const frames = chart.frames

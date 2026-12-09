@@ -11,10 +11,12 @@ type ChartCardProps = {
   chart: ChartSpec
   /** Landing product shots are screenshots: the controls should not respond. */
   interactive?: boolean
+  /** A shorter, landscape preview for marketing shots (no control row). */
+  compact?: boolean
 }
 
 /** A generated chart as it sits in the thread: chart, controls, export, embed, attribution. */
-export function ChartCard({ chart, interactive = true }: ChartCardProps) {
+export function ChartCard({ chart, interactive = true, compact = false }: ChartCardProps) {
   const [replay, setReplay] = useState(0)
   const [embedOpen, setEmbedOpen] = useState(false)
   const [embedReady, setEmbedReady] = useState(false)
@@ -98,66 +100,68 @@ export function ChartCard({ chart, interactive = true }: ChartCardProps) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
-      <div className="min-w-0 p-3 sm:p-5">
-        <LiveChart chart={chart} replayKey={replay} />
+      <div className={compact ? 'min-w-0 p-2.5 sm:p-3' : 'min-w-0 p-3 sm:p-5'}>
+        <LiveChart chart={chart} replayKey={replay} compact={compact} />
       </div>
 
-      <div
-        className={`flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5 sm:px-4 ${
-          interactive ? '' : 'pointer-events-none select-none'
-        }`}
-      >
-        {interactive && (
-          <div className="flex items-center gap-1">
-            {TIMEFRAMES.map((tf) => (
-              <button
-                key={tf}
-                onClick={() => setTimeframe(tf)}
-                aria-label={`Show ${tf}`}
-                className={`btn h-8 px-2.5 text-[12.5px] ${tf === timeframe ? 'btn-primary' : 'btn-secondary'}`}
-              >
-                {tf}
-              </button>
-            ))}
-          </div>
-        )}
+      {!compact && (
+        <div
+          className={`flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5 sm:px-4 ${
+            interactive ? '' : 'pointer-events-none select-none'
+          }`}
+        >
+          {interactive && (
+            <div className="flex items-center gap-1">
+              {TIMEFRAMES.map((tf) => (
+                <button
+                  key={tf}
+                  onClick={() => setTimeframe(tf)}
+                  aria-label={`Show ${tf}`}
+                  className={`btn h-8 px-2.5 text-[12.5px] ${tf === timeframe ? 'btn-primary' : 'btn-secondary'}`}
+                >
+                  {tf}
+                </button>
+              ))}
+            </div>
+          )}
 
-        <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-          <button
-            className="btn btn-secondary h-8 px-3 text-[12.5px]"
-            disabled={!interactive}
-            onClick={() => setReplay((r) => r + 1)}
-          >
-            <Refresh className="h-3.5 w-3.5" />
-            Replay
-          </button>
-          <button
-            className="btn btn-secondary h-8 px-3 text-[12.5px]"
-            disabled={!interactive}
-            onClick={openEmbed}
-            aria-expanded={embedOpen}
-          >
-            <Code className="h-3.5 w-3.5" />
-            Embed
-          </button>
-          <button
-            className="btn btn-secondary h-8 px-3 text-[12.5px]"
-            disabled={!interactive || busy !== null}
-            onClick={() => exportAs('gif')}
-          >
-            <Download className="h-3.5 w-3.5" />
-            {busy === 'gif' ? '…' : 'GIF'}
-          </button>
-          <button
-            className="btn btn-secondary h-8 px-3 text-[12.5px]"
-            disabled={!interactive || busy !== null}
-            onClick={() => exportAs('mp4')}
-          >
-            <Download className="h-3.5 w-3.5" />
-            {busy === 'mp4' ? '…' : 'MP4'}
-          </button>
-        </span>
-      </div>
+          <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+            <button
+              className="btn btn-secondary h-8 px-3 text-[12.5px]"
+              disabled={!interactive}
+              onClick={() => setReplay((r) => r + 1)}
+            >
+              <Refresh className="h-3.5 w-3.5" />
+              Replay
+            </button>
+            <button
+              className="btn btn-secondary h-8 px-3 text-[12.5px]"
+              disabled={!interactive}
+              onClick={openEmbed}
+              aria-expanded={embedOpen}
+            >
+              <Code className="h-3.5 w-3.5" />
+              Embed
+            </button>
+            <button
+              className="btn btn-secondary h-8 px-3 text-[12.5px]"
+              disabled={!interactive || busy !== null}
+              onClick={() => exportAs('gif')}
+            >
+              <Download className="h-3.5 w-3.5" />
+              {busy === 'gif' ? '…' : 'GIF'}
+            </button>
+            <button
+              className="btn btn-secondary h-8 px-3 text-[12.5px]"
+              disabled={!interactive || busy !== null}
+              onClick={() => exportAs('mp4')}
+            >
+              <Download className="h-3.5 w-3.5" />
+              {busy === 'mp4' ? '…' : 'MP4'}
+            </button>
+          </span>
+        </div>
+      )}
 
       <AnimatePresence initial={false}>
         {embedOpen && (
@@ -179,7 +183,7 @@ export function ChartCard({ chart, interactive = true }: ChartCardProps) {
         )}
       </AnimatePresence>
 
-      <AttributionFooter sourceKind={chart.sourceKind} />
+      {!compact && <AttributionFooter sourceKind={chart.sourceKind} />}
     </div>
   )
 }

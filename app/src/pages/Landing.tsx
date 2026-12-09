@@ -21,9 +21,9 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
       <SiteNav current="home" onHome={onHome} onPricing={onPricing} onGetStarted={() => onGetStarted?.()} />
 
       {/* Hero — headline and live product shot side by side from laptop width up. */}
-      <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 pt-12 sm:px-8 sm:pt-20 lg:grid-cols-[1.02fr_1fr] lg:items-start lg:gap-12 xl:gap-16">
+      <section className="mx-auto grid max-w-6xl items-center gap-8 px-4 pt-8 sm:px-8 sm:pt-10 lg:min-h-[calc(100dvh-72px)] lg:grid-cols-[0.9fr_1.1fr] lg:gap-10 lg:py-10 xl:gap-14">
         <div className="text-center lg:text-left">
-          <h1 className="mx-auto max-w-4xl text-balance text-[34px] font-semibold leading-[1.12] tracking-[-0.035em] text-ink sm:text-[44px] lg:mx-0 lg:text-[46px] xl:text-[56px]">
+          <h1 className="mx-auto max-w-4xl text-balance text-[32px] font-semibold leading-[1.12] tracking-[-0.035em] text-ink sm:text-[40px] lg:mx-0 lg:text-[42px] xl:text-[50px]">
             Type what you want to see. Get a{' '}
             <span className="whitespace-nowrap">
               <span className="live-highlight">live</span>,
@@ -31,7 +31,7 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
             <ChalkWord />{' '}
             crypto chart you can embed anywhere.
           </h1>
-          <div className="mx-auto mt-8 flex max-w-xs flex-col items-stretch justify-center gap-3 sm:mt-9 sm:max-w-none sm:flex-row sm:items-center lg:mx-0 lg:justify-start">
+          <div className="mx-auto mt-7 flex max-w-xs flex-col items-stretch justify-center gap-3 sm:mt-8 sm:max-w-none sm:flex-row sm:items-center lg:mx-0 lg:justify-start">
             <button className="btn btn-primary h-12 w-full px-6 text-[15px] sm:w-auto" onClick={() => onGetStarted?.()}>
               Get Started
               <ArrowRight className="h-[18px] w-[18px]" strokeWidth={2} />
@@ -146,24 +146,17 @@ function ProductShot() {
         <span className="mx-auto rounded-md border border-line bg-surface px-2.5 py-1 font-mono text-[10px] text-faint sm:px-3 sm:text-[11px]">zimmer.chat</span>
         <span className="hidden w-[52px] sm:block" />
       </div>
-      <div className="bg-bg px-2.5 py-5 sm:px-10 sm:py-9">
-        <div className="mx-auto flex max-w-2xl flex-col gap-5">
-          <div className="ml-auto max-w-[88%] rounded-xl rounded-br-sm bg-blue px-3.5 py-2.5 text-[13.5px] leading-snug text-white sm:max-w-[85%] sm:px-4 sm:text-[14.5px]">
+      <div className="bg-bg px-3 py-3 sm:px-4 sm:py-4">
+        <div className="mx-auto flex max-w-2xl flex-col gap-2.5">
+          <div className="ml-auto max-w-[88%] rounded-xl rounded-br-sm bg-blue px-3 py-2 text-[12.5px] leading-snug text-white sm:px-3.5 sm:text-[13px]">
             Compare SOL and JUP over the last 30 days
           </div>
-          <p className="text-[13.5px] leading-relaxed text-ink sm:text-[14.5px]">
-            Over 30 days SOL moved {signed(last(HERO_CHART.series[0].values))} and JUP {signed(last(HERO_CHART.series[1].values))}.
-            I plotted both as % change so the two price scales line up.
-          </p>
-          <ChartCard chart={HERO_CHART} interactive={false} />
+          <ChartCard chart={HERO_CHART} interactive={false} compact />
         </div>
       </div>
     </div>
   )
 }
-
-const last = (v: number[]) => v[v.length - 1]
-const signed = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`
 
 const STEPS = [
   {
