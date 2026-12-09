@@ -341,38 +341,52 @@ svg {
 }
 
 /* Hero: "animated" is real text in a chalky display face — solid pink,
-   italic, tilted upward — written on once over 1.5s and then held. It stays
-   inline so the sentence flows around it at every breakpoint. */
+   italic, tilted slightly — waving like a flag forever. A hidden sizer shares
+   the grid cell, so the word keeps a fixed width and the headline never
+   reflows as the wave moves. */
 .chalk-word {
-  display: inline-block;
+  display: inline-grid;
   margin: 0 0.08em;
   padding: 0.6em 0;
   white-space: nowrap;
   vertical-align: baseline;
 }
+.chalk-sizer,
 .chalk-ink {
-  display: inline-block;
+  grid-area: 1 / 1;
   font-family: 'Fredericka the Great', 'Segoe Script', cursive;
   font-style: italic;
   font-size: 0.8em;
   line-height: 0.82;
   letter-spacing: -0.01em;
+}
+.chalk-sizer {
+  visibility: hidden;
+  padding-right: 0.14em;
+}
+.chalk-ink {
   padding-right: 0.14em;
   color: #ff2d95;
   transform: rotate(2deg);
   transform-origin: 50% 75%;
-  clip-path: inset(0 100% 0 0);
-  animation: chalk-write 1.5s cubic-bezier(0.62, 0.02, 0.24, 1) 0.12s forwards;
-  will-change: clip-path;
 }
-@keyframes chalk-write {
-  from {
-    clip-path: inset(0 100% 0 0);
+.chalk-char {
+  display: inline-block;
+  transform-origin: 50% 100%;
+  animation: chalk-wave 1.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.12s);
+  will-change: transform;
+}
+@keyframes chalk-wave {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
   }
-  to {
-    /* Negative insets keep the italic overhang and tall chalk strokes inside
-       the final clip instead of shaving the last glyph. */
-    clip-path: inset(-0.3em -0.3em -0.3em -0.05em);
+  35% {
+    transform: translateY(-0.14em) rotate(-1.6deg);
+  }
+  70% {
+    transform: translateY(0.05em) rotate(0.9deg);
   }
 }
 
@@ -385,9 +399,8 @@ svg {
     animation: none;
     opacity: 1;
   }
-  .chalk-ink {
+  .chalk-char {
     animation: none;
-    clip-path: none;
   }
 }
 

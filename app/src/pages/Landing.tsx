@@ -20,34 +20,33 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
     <div className="light min-h-full bg-bg text-ink">
       <SiteNav current="home" onHome={onHome} onPricing={onPricing} onGetStarted={() => onGetStarted?.()} />
 
-      {/* Hero — Flourish-style editorial headline. */}
-      <section className="mx-auto max-w-5xl px-4 pt-12 text-center sm:px-8 sm:pt-24">
-        <h1 className="mx-auto max-w-4xl text-balance text-[34px] font-semibold leading-[1.12] tracking-[-0.035em] text-ink sm:text-[56px] lg:text-[66px]">
-          Type what you want to see. Get a{' '}
-          <span className="whitespace-nowrap">
-            <span className="live-highlight">live</span>,
-          </span>{' '}
-          <ChalkWord />{' '}
-          crypto chart you can embed anywhere.
-        </h1>
-        <p className="mx-auto mt-5 max-w-2xl text-[15.5px] leading-relaxed text-muted sm:mt-6 sm:text-[20px]">
-          Prices and volumes from CoinGecko, on-chain Solana pools from GeckoTerminal — drawn the moment you ask.
-        </p>
-        <div className="mx-auto mt-8 flex max-w-xs flex-col items-stretch justify-center gap-3 sm:mt-9 sm:max-w-none sm:flex-row sm:items-center">
-          <button className="btn btn-primary h-12 w-full px-6 text-[15px] sm:w-auto" onClick={() => onGetStarted?.()}>
-            Get Started
-            <ArrowRight className="h-[18px] w-[18px]" strokeWidth={2} />
-          </button>
-          <button className="btn btn-secondary h-12 w-full px-6 text-[15px] sm:w-auto" onClick={onPricing}>
-            See pricing
-          </button>
+      {/* Hero — headline and live product shot side by side from laptop width up. */}
+      <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 pt-12 sm:px-8 sm:pt-20 lg:grid-cols-[1.02fr_1fr] lg:items-start lg:gap-12 xl:gap-16">
+        <div className="text-center lg:text-left">
+          <h1 className="mx-auto max-w-4xl text-balance text-[34px] font-semibold leading-[1.12] tracking-[-0.035em] text-ink sm:text-[44px] lg:mx-0 lg:text-[46px] xl:text-[56px]">
+            Type what you want to see. Get a{' '}
+            <span className="whitespace-nowrap">
+              <span className="live-highlight">live</span>,
+            </span>{' '}
+            <ChalkWord />{' '}
+            crypto chart you can embed anywhere.
+          </h1>
+          <div className="mx-auto mt-8 flex max-w-xs flex-col items-stretch justify-center gap-3 sm:mt-9 sm:max-w-none sm:flex-row sm:items-center lg:mx-0 lg:justify-start">
+            <button className="btn btn-primary h-12 w-full px-6 text-[15px] sm:w-auto" onClick={() => onGetStarted?.()}>
+              Get Started
+              <ArrowRight className="h-[18px] w-[18px]" strokeWidth={2} />
+            </button>
+            <button className="btn btn-secondary h-12 w-full px-6 text-[15px] sm:w-auto" onClick={onPricing}>
+              See pricing
+            </button>
+          </div>
+          <p className="mt-4 text-[13px] text-faint">10 free charts with wallet sign-in. No API key.</p>
         </div>
-        <p className="mt-4 text-[13px] text-faint">10 free charts with wallet sign-in. No API key.</p>
-      </section>
 
-      {/* Product shot — a static screenshot of the chat, nothing is clickable. */}
-      <section className="mx-auto mt-12 max-w-5xl px-3 sm:mt-20 sm:px-8">
-        <ProductShot />
+        {/* Product shot — a static screenshot of the chat, nothing is clickable. */}
+        <div className="min-w-0">
+          <ProductShot />
+        </div>
       </section>
 
       {/* Sources — official CoinGecko attribution lockup, centered. */}
