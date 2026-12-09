@@ -5,6 +5,10 @@
  *
  * If no key is configured we return an empty client; the pipeline falls back to
  * the deterministic heuristic gate and the computed default caption.
+ *
+ * Multiple keys ping-pong: when a key answers HTTP 429 (rate limited) we rotate
+ * to the next key and retry the same request, then the next, around and around
+ * until a key succeeds or every key has been tried for this call.
  */
 
 const SYSTEM_CLASSIFY = `You are Zimmer's intent gate. Decide whether the user's request can be answered with one of the available CoinGecko / GeckoTerminal data tools.
@@ -18,51 +22,93 @@ Return ONLY JSON: {"answerable": boolean, "tool": string|null, "reason": string}
 
 const SYSTEM_CAPTION = `You are Zimmer's chart caption writer. You are given a handful of already-computed numbers. Write ONE short sentence (max 22 words) that explains what they mean. Use only the numbers provided. Never invent or recalculate a number. No financial advice.`
 
+/** Normalise the many ways keys can arrive into one clean, ordered list. */
+function normalizeKeys({ apiKey, apiKeys }: { apiKey?: string; apiKeys?: string[] }) {
+  const source = Array.isArray(apiKeys) && apiKeys.length ? apiKeys : [apiKey]
+  return source
+    .flatMap((value) => (typeof value === 'string' ? value.split(/[\s,]+/) : []))
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .filter((value, index, all) => all.indexOf(value) === index)
+}
+
 export function createLlm({
   apiKey,
+  apiKeys,
   model,
   fallbackModel = 'openrouter/free',
   fetchImpl = fetch,
   baseUrl = 'https://openrouter.ai/api/v1',
-}) {
-  if (!apiKey) {
-    return { enabled: false, classify: undefined, phrase: undefined }
+}: {
+  apiKey?: string
+  apiKeys?: string[]
+  model?: string
+  fallbackModel?: string
+  fetchImpl?: typeof fetch
+  baseUrl?: string
+} = {}) {
+  const keys = normalizeKeys({ apiKey, apiKeys })
+  if (keys.length === 0) {
+    return { enabled: false, keyCount: 0, classify: undefined, phrase: undefined }
   }
 
+  // Shared round-robin cursor: a 429 advances it so the next call (and the
+  // retry of this one) starts on a fresh key.
+  let cursor = 0
+
   async function request(currentModel, messages, { json = false, maxTokens = 200 } = {}) {
-    const res = await fetchImpl(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://zimmer.chat',
-        'X-Title': 'Zimmer',
-      },
-      body: JSON.stringify({
-        model: currentModel,
-        messages,
-        temperature: 0.2,
-        max_tokens: maxTokens,
-        ...(json ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    })
-    if (!res.ok) {
-      const err: any = new Error(`OpenRouter HTTP ${res.status}`)
-      err.status = res.status
-      throw err
+    let lastError: any = null
+
+    for (let attempt = 0; attempt < keys.length; attempt++) {
+      const key = keys[cursor]
+      const res = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${key}`,
+          'HTTP-Referer': 'https://zimmer.chat',
+          'X-Title': 'Zimmer',
+        },
+        body: JSON.stringify({
+          model: currentModel,
+          messages,
+          temperature: 0.2,
+          max_tokens: maxTokens,
+          ...(json ? { response_format: { type: 'json_object' } } : {}),
+        }),
+      })
+
+      if (res.status === 429) {
+        lastError = new Error(`OpenRouter HTTP 429 (key ${cursor + 1}/${keys.length})`)
+        lastError.status = 429
+        // Ping-pong to the next key and try again.
+        cursor = (cursor + 1) % keys.length
+        continue
+      }
+
+      if (!res.ok) {
+        const err: any = new Error(`OpenRouter HTTP ${res.status}`)
+        err.status = res.status
+        throw err
+      }
+
+      const data: any = await res.json()
+      const content = data?.choices?.[0]?.message?.content
+      if (typeof content !== 'string') throw new Error('OpenRouter returned no content')
+      return content.trim()
     }
-    const data: any = await res.json()
-    const content = data?.choices?.[0]?.message?.content
-    if (typeof content !== 'string') throw new Error('OpenRouter returned no content')
-    return content.trim()
+
+    // Every key was rate limited for this request.
+    throw lastError ?? new Error('OpenRouter HTTP 429')
   }
 
   async function chat(messages, opts = {}) {
     try {
       return await request(model, messages, opts)
     } catch (err) {
-      // A model can be renamed/retired. Fall back to OpenRouter's free router once.
-      if (fallbackModel && fallbackModel !== model && [400, 404, 429].includes(err?.status)) {
+      // A model can be renamed/retired. Fall back to OpenRouter's free router
+      // once. 429s are already handled by key rotation above.
+      if (fallbackModel && fallbackModel !== model && [400, 404].includes(err?.status)) {
         return request(fallbackModel, messages, opts)
       }
       throw err
@@ -71,8 +117,9 @@ export function createLlm({
 
   return {
     enabled: true,
+    keyCount: keys.length,
     model,
-    async classify(prompt, toolNames) {
+    async classify(prompt: string, toolNames: string[]) {
       const raw = await chat(
         [
           { role: 'system', content: SYSTEM_CLASSIFY },
@@ -87,7 +134,7 @@ export function createLlm({
         reason: typeof parsed.reason === 'string' ? parsed.reason : '',
       }
     },
-    async phrase(computedPrompt) {
+    async phrase(computedPrompt: string) {
       return chat(
         [
           { role: 'system', content: SYSTEM_CAPTION },

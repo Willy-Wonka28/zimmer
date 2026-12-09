@@ -4,7 +4,7 @@ import { ArrowRight, Code, Copy } from 'iconoir-react'
 import { SiteNav } from '../components/SiteNav'
 import { SiteFooter } from '../components/SiteFooter'
 import { Wordmark } from '../components/Wordmark'
-import { MorphWord } from '../components/MorphWord'
+import { ChalkWord } from '../components/ChalkWord'
 import { ChartCard } from '../components/ChartCard'
 import { EMBED_CHART, HERO_CHART } from '../data/charts'
 
@@ -26,8 +26,10 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
           Type what you want to see. Get a{' '}
           <span className="whitespace-nowrap">
             <span className="live-highlight">live</span>,
-          </span>{' '}
-          <MorphWord />{' '}
+          </span>
+          <span className="chalk-line">
+            <ChalkWord />
+          </span>
           crypto chart you can embed anywhere.
         </h1>
         <p className="mx-auto mt-5 max-w-2xl text-[15.5px] leading-relaxed text-muted sm:mt-6 sm:text-[20px]">

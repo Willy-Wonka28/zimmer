@@ -14,6 +14,30 @@ import type { WalletState } from '../wallet'
 
 const FREE_LIMIT = 10
 
+/** The thread survives navigation within the tab (demo and live alike). */
+const THREAD_KEY = 'zimmer.chat.thread.v1'
+
+function loadThread(): Message[] | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.sessionStorage.getItem(THREAD_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return null
+    // Only keep well-formed, settled messages; never restore a half-stream.
+    return parsed.filter(
+      (m): m is Message =>
+        m &&
+        typeof m.id === 'number' &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.text === 'string' &&
+        (m.role === 'user' || m.phase === 'done'),
+    )
+  } catch {
+    return null
+  }
+}
+
 type Props = {
   state: 'empty' | 'conversation'
   initialPrompt?: string
@@ -23,7 +47,7 @@ type Props = {
 }
 
 export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }: Props) {
-  const [messages, setMessages] = useState<Message[]>(() => (state === 'empty' ? [] : SEED_THREAD))
+  const [messages, setMessages] = useState<Message[]>(() => loadThread() ?? (state === 'empty' ? [] : SEED_THREAD))
   const [left, setLeft] = useState(FREE_LIMIT)
   const [used, setUsed] = useState(0)
   const [credits, setCredits] = useState(0)
@@ -37,9 +61,28 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   const outOfFree = left <= 0
   const limited = outOfFree && credits <= 0 && !unlimited
 
+  // Restored threads stay where the reader left off; brand-new ones start empty.
+  const firstScroll = useRef(true)
   useEffect(() => {
-    setMessages(state === 'empty' ? [] : SEED_THREAD)
-  }, [state])
+    const el = scrollRef.current
+    if (firstScroll.current) {
+      firstScroll.current = false
+      if (el && messages.length > 0) el.scrollTo({ top: el.scrollHeight })
+      return
+    }
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }, [messages])
+
+  // Persist settled turns so leaving #chat and coming back resumes the thread.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const settled = messages.filter((m) => m.role === 'user' || m.phase === 'done')
+    try {
+      window.sessionStorage.setItem(THREAD_KEY, JSON.stringify(settled))
+    } catch {
+      // Storage can be full or disabled; the in-memory thread still works.
+    }
+  }, [messages])
 
   // Authoritative free-chart count for the connected wallet.
   useEffect(() => {
@@ -63,17 +106,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
       cancelled = true
     }
   }, [wallet.address, modal])
-
-  const firstScroll = useRef(true)
-  useEffect(() => {
-    // Deep-linking to #chat should start at the top; only auto-follow new messages.
-    if (firstScroll.current) {
-      firstScroll.current = false
-      return
-    }
-    const el = scrollRef.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [messages])
 
   useEffect(() => {
     if (initialPrompt && wallet.connected && !sentInitial.current) {

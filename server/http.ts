@@ -40,7 +40,13 @@ const MIME = {
  */
 export function createApp(opts: any = {}) {
   const config = opts.config ?? loadConfig()
-  const llm = opts.llm ?? createLlm({ apiKey: hasRealKey(config.openrouterApiKey) ? config.openrouterApiKey : '', model: config.openrouterModel })
+  const openRouterKeys = (config.openrouterApiKeys ?? [config.openrouterApiKey]).filter(hasRealKey)
+  const llm =
+    opts.llm ??
+    createLlm({
+      apiKeys: openRouterKeys,
+      model: config.openrouterModel,
+    })
   const mcpClient =
     opts.mcpClient ??
     (hasRealKey(config.coingeckoApiKey)
