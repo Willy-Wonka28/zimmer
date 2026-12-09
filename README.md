@@ -51,6 +51,4 @@ Replace the stub URLs with the deployed platform and MCP endpoint.
 - Output: animated chart, static H.264 MP4 (1920×1080) & GIF (960×540) exports, live 180s-refreshing
   iframe embed (`/e/:id` + `/api/charts/:id/spec`), and the required attribution. Exports and embeds are
   rendered from the same chart spec as the site via SVG → resvg → ffmpeg.
-- State: accounts, spent payment signatures, and chart artifacts (with live refresh recipes) persist
-  under `DATA_DIR` (`./data` locally, a Railway volume at `/data` in production). With no `DATA_DIR`,
-  state is memory-only; `data/` is gitignored.
+
