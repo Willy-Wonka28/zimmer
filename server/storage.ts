@@ -16,6 +16,7 @@ import { join } from 'node:path'
 type StoredArtifact = {
   chart: any
   attribution: any
+  refresh?: any
   createdAt: number
   hasGif: boolean
   hasMp4: boolean
@@ -76,12 +77,13 @@ export function createPersistence({ dataDir }: { dataDir?: string } = {}) {
       }
     },
 
-    writeArtifact(id: string, artifact: { chart: any; attribution: any; gif?: Buffer; mp4?: Buffer | null }) {
+    writeArtifact(id: string, artifact: { chart: any; attribution: any; refresh?: any; gif?: Buffer; mp4?: Buffer | null }) {
       const safe = safeId(id)
       if (!enabled) return
       const meta: StoredArtifact = {
         chart: artifact.chart,
         attribution: artifact.attribution,
+        ...(artifact.refresh ? { refresh: artifact.refresh } : {}),
         createdAt: Date.now(),
         hasGif: Buffer.isBuffer(artifact.gif),
         hasMp4: Buffer.isBuffer(artifact.mp4),
@@ -92,7 +94,7 @@ export function createPersistence({ dataDir }: { dataDir?: string } = {}) {
       save()
     },
 
-    readArtifact(id: string): { chart: any; attribution: any; gif?: Buffer; mp4?: Buffer } | null {
+    readArtifact(id: string): { chart: any; attribution: any; refresh?: any; gif?: Buffer; mp4?: Buffer } | null {
       const safe = safeId(id)
       const meta = state.artifacts[safe]
       if (!meta) return null
@@ -101,6 +103,7 @@ export function createPersistence({ dataDir }: { dataDir?: string } = {}) {
       return {
         chart: meta.chart,
         attribution: meta.attribution,
+        ...(meta.refresh ? { refresh: meta.refresh } : {}),
         ...(meta.hasGif && existsSync(gifPath) ? { gif: readFileSync(gifPath) } : {}),
         ...(meta.hasMp4 && existsSync(mp4Path) ? { mp4: readFileSync(mp4Path) } : {}),
       }

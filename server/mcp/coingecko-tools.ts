@@ -81,6 +81,44 @@ export const COINGECKO_MCP_TOOLS = [
       required: ['network', 'token_address'],
     },
   },
+  {
+    name: 'get_coin_ohlc',
+    description: 'Historical OHLC candles for a coin id from CoinGecko.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        coin_id: { type: 'string' },
+        vs_currency: { type: 'string' },
+        days: { type: 'integer' },
+      },
+      required: ['coin_id', 'days'],
+    },
+  },
+  {
+    name: 'get_token_holders_chart',
+    description: 'Historical on-chain token holder count series (Analyst+ tier).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        network: { type: 'string' },
+        token_address: { type: 'string' },
+        timeframe: { type: 'string' },
+      },
+      required: ['network', 'token_address'],
+    },
+  },
+  {
+    name: 'get_pool_info',
+    description: 'GeckoTerminal pool liquidity (reserve_in_usd) and recent pool activity.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        network: { type: 'string' },
+        pool_address: { type: 'string' },
+      },
+      required: ['network', 'pool_address'],
+    },
+  },
 ]
 
 export function coingeckoMcpToolNames() {

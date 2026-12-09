@@ -85,9 +85,9 @@ export function createPipeline(deps) {
         return { ok: false, kind: 'invalid', errors: check.errors, intent }
       }
 
-      // 4. Fetch data through CoinGecko MCP. Source flag comes from the chart type.
-      const source = ONCHAIN_TYPES.has(chartType) ? 'geckoterminal' : 'coingecko'
-      const tool = toolForChart(chartType)
+      // 4. Fetch data through CoinGecko MCP. Source flag comes from the chart type + params.
+      const source = sourceForRequest(chartType, params)
+      const tool = toolForChart(chartType, params)
       const raw = await deps.mcpClient.call(tool, params)
       const data = normalizeData(raw, chartType, params)
       let insight = computeInsight(data.series)
@@ -126,8 +126,17 @@ export function createPipeline(deps) {
 
       // Both front doors share one artifact store: an MCP-generated chart must
       // resolve at the same /api/charts/:id/export and /e/:id URLs as a
-      // website-generated one.
-      deps.artifacts?.set(id, { chart, attribution, gif, ...(mp4 ? { mp4 } : {}) })
+      // website-generated one. `refresh` powers live iframe embeds (180s TTL);
+      // static GIF/MP4 exports remain point-in-time snapshots.
+      const refresh = {
+        chartType,
+        params,
+        title: req.title ?? null,
+        source,
+        tool,
+        lastFetchedAt: Date.now(),
+      }
+      deps.artifacts?.set(id, { chart, attribution, refresh, gif, ...(mp4 ? { mp4 } : {}) })
 
       store.increment(req.wallet)
       if (quota.decision === 'zimmer-paid' && account.unlimited !== true) {
@@ -187,19 +196,68 @@ export function createPipeline(deps) {
         dataTool: tool,
       }
     },
+
+    /**
+     * Re-fetch live data for an embedded chart when its cache is older than
+     * `maxAgeMs` (default 180s). Only updates the chart spec for live iframes;
+     * static GIF/MP4 exports remain untouched.
+     */
+    async refreshArtifact(id: string, { maxAgeMs = 180_000 }: { maxAgeMs?: number } = {}) {
+      const existing = deps.artifacts?.get(id)
+      if (!existing) return null
+      const r = existing.refresh
+      if (!r || Date.now() - (r.lastFetchedAt ?? 0) < maxAgeMs) return existing
+      try {
+        const raw = await deps.mcpClient.call(r.tool, r.params)
+        const data = normalizeData(raw, r.chartType, r.params)
+        let insight = computeInsight(data.series)
+        if (r.chartType === 'candlestick' && data.candles?.length) {
+          insight = { ...insight, ...candleInsight(data.candles) }
+        }
+        const chart = buildChart({
+          chartType: r.chartType,
+          params: r.params,
+          data,
+          source: r.source,
+          title: r.title ?? undefined,
+          insight,
+        })
+        const updated = {
+          ...existing,
+          chart: { ...chart, id },
+          refresh: { ...r, lastFetchedAt: Date.now() },
+        }
+        deps.artifacts?.set(id, updated)
+        return updated
+      } catch {
+        // Keep serving the last good chart if upstream temporarily fails.
+        return existing
+      }
+    },
   }
 }
 
-function toolForChart(chartType) {
+function sourceForRequest(chartType, params) {
+  if (chartType === 'bubble') return 'geckoterminal'
+  if (chartType === 'candlestick') return params?.coinId && !params?.poolAddress ? 'coingecko' : 'geckoterminal'
+  if (chartType === 'line' && (params?.metric === 'pool_liquidity' || params?.metric === 'holder_history')) {
+    return 'geckoterminal'
+  }
+  return 'coingecko'
+}
+
+function toolForChart(chartType, params: any = {}) {
   switch (chartType) {
     case 'candlestick':
-      return 'get_pool_ohlcv'
+      return params?.coinId && !params?.poolAddress ? 'get_coin_ohlc' : 'get_pool_ohlcv'
     case 'bubble':
       return 'get_trending_pools'
     case 'bar_race':
       return 'get_coins_market_chart'
     case 'line':
     default:
+      if (params?.metric === 'pool_liquidity') return 'get_pool_info'
+      if (params?.metric === 'holder_history') return 'get_token_holders_chart'
       return 'get_coin_market_chart'
   }
 }
@@ -329,13 +387,17 @@ function buildChart({ chartType, params, data, source, title, insight }) {
           ? 'bubble'
           : 'line'
   const unit =
-    chartType === 'bar_race' || chartType === 'bubble'
-      ? 'usdCompact'
-      : chartType === 'line' && params.metric === 'solana_dex_volume'
-        ? 'usdCompact'
-        : chartType === 'candlestick'
-          ? 'usd'
-          : 'usdCompact'
+    chartType === 'line' && params.metric === 'holder_history'
+      ? 'count'
+      : chartType === 'line' && params.metric === 'coin_price'
+        ? 'usd'
+        : chartType === 'bar_race' || chartType === 'bubble'
+          ? 'usdCompact'
+          : chartType === 'line' && (params.metric === 'solana_dex_volume' || params.metric === 'pool_liquidity')
+            ? 'usdCompact'
+            : chartType === 'candlestick'
+              ? 'usd'
+              : 'usdCompact'
 
   const series =
     chartType === 'bar_race' && data.seriesList
@@ -353,7 +415,10 @@ function buildChart({ chartType, params, data, source, title, insight }) {
     title: title ?? defaultTitle(chartType, params),
     kind,
     unit,
-    source: source === 'geckoterminal' ? 'GeckoTerminal · Solana' : 'CoinGecko · USD',
+    source:
+      source === 'geckoterminal'
+        ? `GeckoTerminal · ${capitalize(params.network ?? 'solana')}`
+        : 'CoinGecko · USD',
     sourceKind: source,
     xLabels: data.xLabels,
     series,
@@ -373,6 +438,9 @@ function seriesLabel(chartType, params) {
     case 'bar_race':
       return 'Market cap'
     default:
+      if (params.metric === 'holder_history') return 'Holders'
+      if (params.metric === 'pool_liquidity') return 'Liquidity (USD)'
+      if (params.metric === 'coin_price') return `${String(params.coinId ?? 'SOL').toUpperCase()} price`
       return params.metric === 'solana_dex_volume' ? 'DEX volume' : 'Market cap'
   }
 }
@@ -399,14 +467,23 @@ function chartId(chartType, params) {
 function defaultTitle(chartType, params) {
   switch (chartType) {
     case 'candlestick':
-      return `SOL/USDC pool OHLCV · ${params.timeframe}`
+      return params.coinId && !params.poolAddress
+        ? `${String(params.coinId).toUpperCase()} OHLCV · ${params.timeframe}`
+        : `Pool OHLCV · ${params.timeframe}`
     case 'bar_race':
       return `Solana market-cap race · ${params.days}d`
     case 'bubble':
       return 'Solana movers · 24h'
     default:
+      if (params.metric === 'holder_history') return `Token holder history · ${params.days}d`
+      if (params.metric === 'pool_liquidity') return `Pool liquidity · ${params.days}d`
+      if (params.metric === 'coin_price') return `${String(params.coinId ?? 'SOL').toUpperCase()} price · ${params.days}d`
       return `Solana ${params.metric === 'solana_dex_volume' ? 'DEX volume' : 'market cap'} · ${params.days}d`
   }
+}
+
+function capitalize(s: string) {
+  return s ? s[0].toUpperCase() + s.slice(1) : s
 }
 
 function defaultCaption(insight) {
@@ -422,23 +499,60 @@ function round(n, places) {
 
 function chartTypeForPrompt(prompt) {
   const p = String(prompt ?? '').toLowerCase()
-  if (/candle|ohlcv|ohlc|pool/.test(p)) return 'candlestick'
+  if (/candle|ohlcv|ohlc/.test(p)) return 'candlestick'
+  if (/holder|liquidity|reserve/.test(p)) return 'line'
+  if (/pool/.test(p)) return 'candlestick'
   if (/bubble|movers/.test(p)) return 'bubble'
-  if (/race|market cap|marketcap|compare/.test(p)) return 'bar_race'
+  if (/race|compare/.test(p)) return 'bar_race'
+  if (/price/.test(p)) return 'line'
+  if (/market cap|marketcap/.test(p) && !/solana market/.test(p)) return 'bar_race'
   return 'line'
 }
 
 function paramsForPrompt(prompt, chartType) {
   const p = String(prompt ?? '').toLowerCase()
   const days = /7|week/.test(p) ? 7 : /90|quarter/.test(p) ? 90 : /year|365/.test(p) ? 365 : 30
+  const coinId = /bitcoin|btc/.test(p)
+    ? 'bitcoin'
+    : /ethereum|eth/.test(p)
+      ? 'ethereum'
+      : /bonk/.test(p)
+        ? 'bonk'
+        : /jup|jupiter/.test(p)
+          ? 'jupiter-exchange-solana'
+          : /wif|dogwif/.test(p)
+            ? 'dogwifcoin'
+            : 'solana'
   if (chartType === 'candlestick') {
-    return { poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', timeframe: '1h', limit: 48 }
+    if (!/pool/.test(p) && /bitcoin|btc|ethereum|eth|coin/.test(p)) {
+      return { coinId, timeframe: '4h', limit: 48 }
+    }
+    return { poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', network: 'solana', timeframe: '1h', limit: 48 }
   }
   if (chartType === 'bubble') {
     return { coins: ['solana', 'bonk', 'dogwifcoin', 'jupiter-exchange-solana'], window: '7d' }
   }
   if (chartType === 'bar_race') {
     return { coins: ['bonk', 'dogwifcoin', 'jupiter-exchange-solana'], days, metric: 'market_cap' }
+  }
+  if (/holder/.test(p)) {
+    return {
+      metric: 'holder_history',
+      days,
+      network: 'solana',
+      tokenAddress: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    }
+  }
+  if (/liquidity|reserve/.test(p)) {
+    return {
+      metric: 'pool_liquidity',
+      days,
+      network: 'solana',
+      poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2',
+    }
+  }
+  if (/price/.test(p)) {
+    return { metric: 'coin_price', coinId, days }
   }
   return { metric: /dex|volume/.test(p) ? 'solana_dex_volume' : 'solana_market_cap', days }
 }

@@ -12,7 +12,7 @@ export type ChartSpec = {
   source: string
   sourceKind: SourceKind
   kind: 'line' | 'area' | 'bar' | 'bubble' | 'candlestick'
-  unit: 'usd' | 'pct' | 'usdCompact'
+  unit: 'usd' | 'pct' | 'usdCompact' | 'count'
   xLabels: string[]
   series: ChartSeries[]
   /** Real OHLCV candles when the source supplied them. */

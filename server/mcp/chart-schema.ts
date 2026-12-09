@@ -60,36 +60,58 @@ export const CHART_PARAM_SCHEMAS = {
 
   line: {
     description:
-      'Dynamic line chart of a Solana-ecosystem metric over time (market cap or DEX volume).',
+      'Dynamic line chart of coin price, ecosystem market cap/volume, pool liquidity, or token holder history.',
     fields: {
       metric: {
         type: 'string',
-        enum: ['solana_market_cap', 'solana_dex_volume'],
+        enum: ['solana_market_cap', 'solana_dex_volume', 'coin_price', 'pool_liquidity', 'holder_history'],
         required: true,
       },
       days: { type: 'integer', min: 7, max: 365, required: true },
+      coinId: { type: 'string', required: false },
+      network: { type: 'string', required: false },
+      tokenAddress: { type: 'string', required: false },
+      poolAddress: { type: 'string', required: false },
     },
     validate(p) {
       const errors = []
-      if (!['solana_market_cap', 'solana_dex_volume'].includes(p.metric)) {
-        errors.push("metric must be 'solana_market_cap' or 'solana_dex_volume'")
+      const allowed = ['solana_market_cap', 'solana_dex_volume', 'coin_price', 'pool_liquidity', 'holder_history']
+      if (!allowed.includes(p.metric)) {
+        errors.push(`metric must be one of ${allowed.join(', ')}`)
       }
       if (!inRange(p.days, 7, 365)) errors.push('days must be an integer 7–365')
+      if (p.coinId !== undefined && !isString(p.coinId)) errors.push('coinId must be a non-empty string')
+      if (p.network !== undefined && !isString(p.network)) errors.push('network must be a non-empty string')
+      if (p.tokenAddress !== undefined && !isString(p.tokenAddress)) errors.push('tokenAddress must be a non-empty string')
+      if (p.poolAddress !== undefined && !isString(p.poolAddress)) errors.push('poolAddress must be a non-empty string')
       return errors
     },
   },
 
   candlestick: {
     description:
-      'Candlestick chart of a Solana pool OHLCV series from GeckoTerminal (on-chain).',
+      'Candlestick chart of a pool OHLCV (GeckoTerminal) or coin OHLCV (CoinGecko).',
     fields: {
-      poolAddress: { type: 'string', required: true },
+      poolAddress: { type: 'string', required: false },
+      coinId: { type: 'string', required: false },
+      network: { type: 'string', required: false },
       timeframe: { type: 'string', enum: ['1h', '4h', '1d'], required: true },
       limit: { type: 'integer', min: 10, max: 500, required: true },
     },
     validate(p) {
       const errors = []
-      if (!isString(p.poolAddress)) errors.push('poolAddress must be a non-empty string')
+      if (p.poolAddress !== undefined && !isString(p.poolAddress)) {
+        errors.push('poolAddress must be a non-empty string')
+      }
+      if (p.coinId !== undefined && !isString(p.coinId)) {
+        errors.push('coinId must be a non-empty string')
+      }
+      if (!isString(p.poolAddress) && !isString(p.coinId)) {
+        errors.push('poolAddress or coinId is required')
+      }
+      if (p.network !== undefined && !isString(p.network)) {
+        errors.push('network must be a non-empty string')
+      }
       if (!['1h', '4h', '1d'].includes(p.timeframe)) {
         errors.push("timeframe must be '1h', '4h' or '1d'")
       }
@@ -126,9 +148,12 @@ export function chartParamsJsonSchema() {
       days: { type: 'integer', minimum: 7, maximum: 365 },
       metric: {
         type: 'string',
-        enum: ['market_cap', 'volume', 'solana_market_cap', 'solana_dex_volume'],
+        enum: ['market_cap', 'volume', 'solana_market_cap', 'solana_dex_volume', 'coin_price', 'pool_liquidity', 'holder_history'],
       },
       window: { type: 'string', enum: ['7d'] },
+      coinId: { type: 'string' },
+      network: { type: 'string' },
+      tokenAddress: { type: 'string' },
       poolAddress: { type: 'string' },
       timeframe: { type: 'string', enum: ['1h', '4h', '1d'] },
       limit: { type: 'integer', minimum: 10, maximum: 500 },

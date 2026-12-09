@@ -8,10 +8,10 @@ import { COINGECKO_MCP_TOOLS, coingeckoMcpToolNames } from '../mcp/coingecko-too
 
 /** Answerable when it maps to a data/chart family the tools actually expose. */
 const ANSWERABLE = [
-  /\b(price|market\s*cap|marketcap|volume|ohlc|ohlcv|candle|tvl|dominance)\b/i,
+  /\b(price|market\s*cap|marketcap|volume|ohlc|ohlcv|candle|tvl|dominance|liquidity|reserve|holder|holders)\b/i,
   /\b(chart|graph|plot|compare|trend|history|historical)\b/i,
   /\b(bar\s*race|bubble|line|candlestick|pool|pools|on-?chain)\b/i,
-  /\b(sol|solana|bonk|wif|jup|jto|usdc|raydium|meteora|jupiter)\b/i,
+  /\b(sol|solana|btc|bitcoin|eth|ethereum|bonk|wif|jup|jto|usdc|raydium|meteora|jupiter)\b/i,
 ]
 
 const UNANSWERABLE = [

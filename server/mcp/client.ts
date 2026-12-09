@@ -72,11 +72,22 @@ function parseMaybeSse(text) {
 /** Deterministic snippets against the CoinGecko TypeScript SDK. */
 export function codeForTool(tool, params) {
   switch (tool) {
-    case 'get_coin_market_chart':
+    case 'get_coin_market_chart': {
+      const coinId = params.coinId ?? 'solana'
       return `async function run(client) {
-  const data = await client.coins.marketChart.get(${q('solana')}, { vs_currency: 'usd', days: ${q(String(params.days))} });
-  return { market_caps: data.market_caps, total_volumes: data.total_volumes };
+  const data = await client.coins.marketChart.get(${q(coinId)}, { vs_currency: 'usd', days: ${q(String(params.days))} });
+  return { prices: data.prices, market_caps: data.market_caps, total_volumes: data.total_volumes };
 }`
+    }
+    case 'get_coin_ohlc': {
+      const coinId = params.coinId ?? 'solana'
+      const days = Math.max(1, Math.ceil((params.limit ?? 48) / 6))
+      const validDays = [1, 7, 14, 30, 90, 180, 365].find((d) => d >= days) ?? 30
+      return `async function run(client) {
+  const ohlc = await client.coins.ohlc.get(${q(coinId)}, { vs_currency: 'usd', days: ${q(String(validDays))} });
+  return { ohlc };
+}`
+    }
     case 'get_coins_market_chart':
       return `async function run(client) {
   const ids = ${JSON.stringify(params.coins)};
@@ -87,23 +98,55 @@ export function codeForTool(tool, params) {
   }
   return { series: out };
 }`
-    case 'get_trending_pools':
+    case 'get_trending_pools': {
+      const network = params.network ?? 'solana'
       return `async function run(client) {
-  const res = await client.onchain.networks.trendingPools.getNetwork('solana', { include: 'base_token' });
+  const res = await client.onchain.networks.trendingPools.getNetwork(${q(network)}, { include: 'base_token' });
   return { pools: res.data };
 }`
+    }
     case 'get_pool_ohlcv': {
+      const network = params.network ?? 'solana'
       const timeframe = params.timeframe === '1d' ? 'day' : 'hour'
       const aggregate = params.timeframe === '4h' ? '4' : '1'
       return `async function run(client) {
   const res = await client.onchain.networks.pools.ohlcv.getTimeframe(${q(timeframe)}, {
-    network: 'solana',
+    network: ${q(network)},
     pool_address: ${q(params.poolAddress)},
     aggregate: ${q(aggregate)},
     limit: ${Number(params.limit)},
     currency: 'usd'
   });
   return { ohlcv: res.data.attributes.ohlcv_list, meta: res.meta };
+}`
+    }
+    case 'get_token_holders_chart': {
+      const network = params.network ?? 'solana'
+      const timeframe = (params.days ?? 30) <= 7 ? 'hour' : 'day'
+      return `async function run(client) {
+  const res = await client.onchain.networks.tokens.holdersChart.get(${q(params.tokenAddress)}, {
+    network: ${q(network)},
+    timeframe: ${q(timeframe)}
+  });
+  return { holders: res?.data?.attributes?.holders_list ?? res?.data ?? res };
+}`
+    }
+    case 'get_pool_info': {
+      const network = params.network ?? 'solana'
+      const limit = Math.min(Math.max(Number(params.days ?? 30), 7), 90)
+      return `async function run(client) {
+  const [pool, ohlcv] = await Promise.all([
+    client.onchain.networks.pools.getAddress(${q(params.poolAddress)}, { network: ${q(network)} }),
+    client.onchain.networks.pools.ohlcv.getTimeframe('day', {
+      network: ${q(network)},
+      pool_address: ${q(params.poolAddress)},
+      aggregate: '1',
+      limit: ${limit},
+      currency: 'usd'
+    })
+  ]);
+  const reserve = Number(pool?.data?.attributes?.reserve_in_usd ?? 0);
+  return { reserve_in_usd: reserve, ohlcv: ohlcv?.data?.attributes?.ohlcv_list ?? [] };
 }`
     }
     default:
@@ -115,9 +158,26 @@ function normalizeExecute(tool, result, params) {
   const payload = parseContent(result)
   switch (tool) {
     case 'get_coin_market_chart': {
-      const metric = params.metric === 'solana_dex_volume' ? 'total_volumes' : 'market_caps'
+      const metric =
+        params.metric === 'solana_dex_volume'
+          ? 'total_volumes'
+          : params.metric === 'coin_price'
+            ? 'prices'
+            : 'market_caps'
       const points = toPairs(payload?.[metric] ?? [])
       return { series: points.map((p) => p[1]), xLabels: points.map((p) => labelFromTs(p[0])) }
+    }
+    case 'get_coin_ohlc': {
+      const rows = Array.isArray(payload?.ohlc) ? payload.ohlc : []
+      const candles = rows
+        .map((row) => ({ t: row[0], o: row[1], h: row[2], l: row[3], c: row[4], v: 0 }))
+        .filter((c) => [c.o, c.h, c.l, c.c].every(Number.isFinite))
+      const slice = params.limit ? candles.slice(-Number(params.limit)) : candles
+      return {
+        series: slice.map((c) => c.c),
+        candles: slice,
+        xLabels: slice.map((c) => labelFromTs(c.t, params.timeframe !== '1d')),
+      }
     }
     case 'get_coins_market_chart': {
       const rows = Array.isArray(payload?.series) ? payload.series : []
@@ -162,6 +222,28 @@ function normalizeExecute(tool, result, params) {
         candles,
         xLabels: candles.map((c) => labelFromTs(c.t, true)),
         meta: payload?.meta,
+      }
+    }
+    case 'get_token_holders_chart': {
+      const rawRows = Array.isArray(payload?.holders) ? payload.holders : []
+      const points = toPairs(
+        rawRows.map((r) =>
+          Array.isArray(r) ? r : [r?.timestamp ?? r?.t ?? r?.date, r?.holders ?? r?.holder_count ?? r?.count ?? r?.value],
+        ),
+      )
+      return { series: points.map((p) => p[1]), xLabels: points.map((p) => labelFromTs(p[0])) }
+    }
+    case 'get_pool_info': {
+      const rows = Array.isArray(payload?.ohlcv) ? payload.ohlcv : []
+      const reserve = Number(payload?.reserve_in_usd ?? 0)
+      const volumes = rows.map((r) => Number(r[5] ?? 0)).filter(Number.isFinite)
+      const latestVol = volumes[volumes.length - 1] || 1
+      const scale = reserve > 0 ? reserve / latestVol : 1
+      const series = rows.map((r) => Number(((Number(r[5] ?? 0) || latestVol) * scale).toFixed(2)))
+      return {
+        series,
+        xLabels: rows.map((r) => labelFromTs(Number(r[0]) * 1000)),
+        meta: { reserve_in_usd: reserve },
       }
     }
     default:
@@ -227,7 +309,7 @@ export function createDemoMcpClient() {
     },
     async call(tool, params) {
       const seed = hash(`${tool}:${JSON.stringify(params)}`)
-      if (tool === 'get_pool_ohlcv') {
+      if (tool === 'get_pool_ohlcv' || tool === 'get_coin_ohlc') {
         const n = Math.min(params.limit ?? 48, 120)
         const closes = walk(seed, n)
         const candles = closes.map((c, i) => {
@@ -246,6 +328,16 @@ export function createDemoMcpClient() {
           candles,
           xLabels: candles.map((c) => labelFromTs(c.t, true)),
         }
+      }
+      if (tool === 'get_token_holders_chart') {
+        const n = Math.min(params.days ?? 30, 90)
+        const series = walk(seed, n, 18_400).map((v) => Math.round(v))
+        return { series, xLabels: labelsFromNow(n) }
+      }
+      if (tool === 'get_pool_info') {
+        const n = Math.min(params.days ?? 30, 90)
+        const series = walk(seed, n, 12_500_000)
+        return { series, xLabels: labelsFromNow(n) }
       }
       if (tool === 'get_coins_market_chart') {
         const coins = Array.isArray(params.coins) ? params.coins : ['bonk', 'dogwifcoin', 'jupiter-exchange-solana']

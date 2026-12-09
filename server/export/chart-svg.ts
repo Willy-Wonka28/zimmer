@@ -439,6 +439,11 @@ function niceStep(raw: number) {
 function formatValue(v: number, unit = 'usd', axis = false): string {
   if (!Number.isFinite(v)) v = 0
   if (unit === 'pct') return `${v > 0 && !axis ? '+' : ''}${v.toFixed(axis ? 0 : 1)}%`
+  if (unit === 'count') {
+    if (Math.abs(v) >= 1e6) return `${(v / 1e6).toFixed(axis ? 1 : 2)}M`
+    if (Math.abs(v) >= 1e3) return `${(v / 1e3).toFixed(axis ? 0 : 1)}K`
+    return Math.round(v).toLocaleString('en-US')
+  }
   if (unit === 'usdCompact') {
     if (Math.abs(v) >= 1e9) return `$${(v / 1e9).toFixed(1)}B`
     if (Math.abs(v) >= 1e6) return `$${(v / 1e6).toFixed(axis ? 0 : 1)}M`

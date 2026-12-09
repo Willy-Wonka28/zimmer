@@ -16,6 +16,7 @@ import { createSolanaPaymentVerifier } from './payments/solana.ts'
 import { paymentPlans } from './payments/plans.ts'
 import { renderGif } from './export/gif.ts'
 import { renderMp4 } from './export/mp4.ts'
+import { renderChartSvg } from './export/chart-svg.ts'
 import { pickAttribution } from './pipeline/attribution.ts'
 import { buildEmbedSnippet } from './export/snippet.ts'
 import { createPersistence } from './storage.ts'
@@ -281,16 +282,27 @@ export function createApp(opts: any = {}) {
         return res.end(buf)
       }
 
+      const specMatch = url.pathname.match(/^\/api\/charts\/([^/]+)\/spec$/)
+      if (specMatch && req.method === 'GET') {
+        const id = decodeURIComponent(specMatch[1])
+        const artifact = await pipeline.refreshArtifact(id)
+        if (!artifact) return json(res, 404, { ok: false, error: 'chart not found' })
+        return json(res, 200, {
+          ok: true,
+          id,
+          chart: artifact.chart,
+          attribution: artifact.attribution,
+          lastFetchedAt: artifact.refresh?.lastFetchedAt ?? null,
+          refreshIntervalSec: 180,
+        })
+      }
+
       const embedMatch = url.pathname.match(/^\/e\/([^/]+)$/)
       if (embedMatch && req.method === 'GET') {
         const id = decodeURIComponent(embedMatch[1])
-        const artifact = artifacts.get(id)
+        const artifact = await pipeline.refreshArtifact(id)
         if (!artifact) return html(res, 404, '<h1>Chart not found</h1>')
-        if (!artifact.gif && artifact.chart) {
-          artifact.gif = renderGif(artifact.chart, artifact.attribution)
-          artifacts.set(id, artifact)
-        }
-        return html(res, 200, embedHtml(artifact, config))
+        return html(res, 200, embedHtml(artifact))
       }
 
       if (url.pathname === '/mcp' && req.method === 'POST') {
@@ -344,20 +356,25 @@ async function handleMcp(mcp: any, rpc: any, wallet: string) {
   }
 }
 
-function embedHtml(artifact, config) {
+function embedHtml(artifact) {
   const a = artifact.attribution
   const powered =
     a.source === 'geckoterminal'
       ? '<span class="powered">Powered by GeckoTerminal</span>'
       : `<img src="${a.logo.src}" alt="Powered by CoinGecko">`
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  const svg = renderChartSvg(artifact.chart, a, { width: 640, height: 360 })
+  const liveBadge = artifact.refresh
+    ? '<span class="live"><span class="dot"></span>Live · 180s</span>'
+    : ''
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="180">
 <title>${escapeHtml(artifact.chart.title)} · Zimmer</title>
 <style>body{margin:0;background:#fcfbfc;font-family:system-ui,sans-serif;color:#0e1116;display:flex;flex-direction:column;min-height:100vh}
-main{flex:1;display:grid;place-items:center;padding:16px}img{max-width:100%;border-radius:12px;border:1px solid #e7e6ec}
-footer{padding:10px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;justify-content:center}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
-footer a:hover{color:#0e1116}footer .zimmer{font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1;color:#0e1116}footer img{height:45px;width:auto}footer .powered{font-size:13px;color:#8a91a0}</style></head>
-<body><main><img src="/api/charts/${encodeURIComponent(artifact.chart.id)}/export?format=gif" alt="${escapeHtml(artifact.chart.title)}"></main>
-<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><span class="zimmer">Zimmer</span><span>;</span>${powered}</a></footer>
+main{flex:1;display:grid;place-items:center;padding:12px}main svg{width:100%;max-width:720px;height:auto;border-radius:12px;border:1px solid #e7e6ec;display:block}
+footer{padding:8px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
+footer a:hover{color:#0e1116}footer .zimmer{font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1;color:#0e1116}footer img{height:38px;width:auto}footer .powered{font-size:13px;color:#8a91a0}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#0f9f78;background:#e8f8f3;padding:3px 8px;border-radius:999px}.dot{width:6px;height:6px;border-radius:50%;background:#16c79a}</style></head>
+<body><main>${svg}</main>
+<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><span class="zimmer">Zimmer</span><span>;</span>${powered}</a>${liveBadge}</footer>
 </body></html>`
 }
 
