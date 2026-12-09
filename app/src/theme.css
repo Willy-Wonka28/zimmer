@@ -1,5 +1,5 @@
 ﻿@import url('https://api.fontshare.com/v2/css?f[]=switzer@400,500,600,700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@600&family=Space+Grotesk:wght@600&family=Plus+Jakarta+Sans:wght@600&family=DM+Sans:wght@600&family=Instrument+Sans:wght@600&family=Onest:wght@600&family=Bricolage+Grotesque:wght@600&family=Caveat:ital,wght@1,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@600&family=Space+Grotesk:wght@600&family=Plus+Jakarta+Sans:wght@600&family=DM+Sans:wght@600&family=Instrument+Sans:wght@600&family=Onest:wght@600&family=Bricolage+Grotesque:wght@600&family=Fredericka+the+Great&display=swap');
 @import 'tailwindcss';
 
 :root {
@@ -340,46 +340,26 @@ svg {
   }
 }
 
-/* Hero: "animated" is chalked on once, pink fading to chalky, tilted upward.
-   The clip-path write-on lasts 1.5s and then holds — no loop. */
+/* Hero: "animated" is real text in a chalky display face — solid pink,
+   italic, tilted upward — written on once over 1.5s and then held. It stays
+   inline so the sentence flows around it at every breakpoint. */
 .chalk-word {
   display: inline-block;
-  position: relative;
-  line-height: 0.72;
-  margin: 0;
-}
-/* The word is rotated, so it needs its own line box tall enough that the
-   script never crashes into the headline above or below it. */
-.chalk-line {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: clamp(116px, 13.5vw, 178px);
-}
-.chalk-filter {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
+  margin: 0 0.08em;
+  padding: 0.6em 0;
+  white-space: nowrap;
+  vertical-align: baseline;
 }
 .chalk-ink {
   display: inline-block;
-  padding: 0 0.16em 0.14em;
-  font-family: 'Caveat', 'Segoe Script', cursive;
+  font-family: 'Fredericka the Great', 'Segoe Script', cursive;
   font-style: italic;
-  font-weight: 700;
-  font-size: 0.95em;
-  letter-spacing: -0.005em;
-  white-space: nowrap;
-  transform: rotate(-30deg) translateY(0.08em);
-  transform-origin: 50% 80%;
-  background: linear-gradient(104deg, #ff2d95 0%, #ff5fae 38%, #ffa9cd 64%, #f6e9ef 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: 0.55px rgba(255, 255, 255, 0.32);
-  filter: url(#chalk-rough) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.55));
+  font-size: 0.8em;
+  line-height: 0.82;
+  letter-spacing: -0.01em;
+  color: #ff2d95;
+  transform: rotate(-30deg);
+  transform-origin: 50% 75%;
   clip-path: inset(0 100% 0 0);
   animation: chalk-write 1.5s cubic-bezier(0.62, 0.02, 0.24, 1) 0.12s forwards;
   will-change: clip-path;

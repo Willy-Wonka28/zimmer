@@ -26,10 +26,8 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
           Type what you want to see. Get a{' '}
           <span className="whitespace-nowrap">
             <span className="live-highlight">live</span>,
-          </span>
-          <span className="chalk-line">
-            <ChalkWord />
-          </span>
+          </span>{' '}
+          <ChalkWord />{' '}
           crypto chart you can embed anywhere.
         </h1>
         <p className="mx-auto mt-5 max-w-2xl text-[15.5px] leading-relaxed text-muted sm:mt-6 sm:text-[20px]">
