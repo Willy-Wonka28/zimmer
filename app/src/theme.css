@@ -357,8 +357,9 @@ svg {
   font-size: 0.8em;
   line-height: 0.82;
   letter-spacing: -0.01em;
+  padding-right: 0.14em;
   color: #ff2d95;
-  transform: rotate(-30deg);
+  transform: rotate(2deg);
   transform-origin: 50% 75%;
   clip-path: inset(0 100% 0 0);
   animation: chalk-write 1.5s cubic-bezier(0.62, 0.02, 0.24, 1) 0.12s forwards;
@@ -369,7 +370,9 @@ svg {
     clip-path: inset(0 100% 0 0);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    /* Negative insets keep the italic overhang and tall chalk strokes inside
+       the final clip instead of shaving the last glyph. */
+    clip-path: inset(-0.3em -0.3em -0.3em -0.05em);
   }
 }
 
