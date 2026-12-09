@@ -68,33 +68,31 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
             {raceFrame ? ` · ${raceFrame.label}` : ''}
           </p>
         </div>
-        {!compact && (
-          <div className="text-right">
-            {raceFrame ? (
-              <>
-                <p className="font-mono text-[18px] font-medium tabular-nums text-ink">
-                  {format(raceFrame.items[0]?.value ?? 0, chart.unit)}
-                </p>
-                <p className="text-[12px] font-medium text-muted">top · {raceFrame.items[0]?.label}</p>
-              </>
-            ) : (
-              <>
-                <p className="font-mono text-[18px] font-medium tabular-nums text-ink">
-                  {format(primary.values[shownIndex], chart.unit)}
-                </p>
-                <p className={`text-[12px] font-medium tabular-nums ${up ? 'text-teal' : 'text-down'}`}>
-                  {hover === null ? `${up ? '+' : ''}${change.toFixed(1)}% over period` : chart.xLabels[shownIndex]}
-                </p>
-              </>
-            )}
-            {chart.insight?.sharpMove && (
-              <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-pink-soft px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-down">
-                Sharp move
-                {chart.insight.maxCandleMovePct ? ` · ${chart.insight.maxCandleMovePct}%` : ''}
-              </span>
-            )}
-          </div>
-        )}
+        <div className="text-right">
+          {raceFrame ? (
+            <>
+              <p className={`font-mono font-medium tabular-nums text-ink ${compact ? 'text-[15px]' : 'text-[18px]'}`}>
+                {format(raceFrame.items[0]?.value ?? 0, chart.unit)}
+              </p>
+              <p className="text-[11px] font-medium text-muted">top · {raceFrame.items[0]?.label}</p>
+            </>
+          ) : (
+            <>
+              <p className={`font-mono font-medium tabular-nums text-ink ${compact ? 'text-[15px]' : 'text-[18px]'}`}>
+                {format(primary.values[shownIndex], chart.unit)}
+              </p>
+              <p className={`text-[11px] font-medium tabular-nums ${up ? 'text-teal' : 'text-down'}`}>
+                {hover === null ? `${up ? '+' : ''}${change.toFixed(1)}% over period` : chart.xLabels[shownIndex]}
+              </p>
+            </>
+          )}
+          {chart.insight?.sharpMove && (
+            <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-pink-soft px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-down">
+              Sharp move
+              {chart.insight.maxCandleMovePct ? ` · ${chart.insight.maxCandleMovePct}%` : ''}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className={`relative ${compact ? 'mt-3' : 'mt-5'} flex gap-3`}>
@@ -223,12 +221,12 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
             ))}
         </div>
 
-        {!compact && !frames && chart.kind !== 'bubble' && (
-          <div className="relative w-12 shrink-0" style={{ height: H }}>
+        {!frames && chart.kind !== 'bubble' && (
+          <div className={`relative shrink-0 ${compact ? 'w-9' : 'w-12'}`} style={{ height: H }}>
             {ticks.map((t) => (
               <span
                 key={t}
-                className="absolute right-0 -translate-y-1/2 font-mono text-[11px] tabular-nums text-faint"
+                className={`absolute right-0 -translate-y-1/2 font-mono tabular-nums text-faint ${compact ? 'text-[10px]' : 'text-[11px]'}`}
                 style={{ top: y(t) }}
               >
                 {format(t, chart.unit, true)}
@@ -238,22 +236,20 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
         )}
       </div>
 
-      {!compact && (
-        <div className="mt-2 flex justify-between font-mono text-[11px] text-faint">
-          <span>{raceFrame ? raceFrame.label : chart.xLabels[0]}</span>
-          <span className="hidden sm:inline">
-            {frames ? 'market-cap race · animated' : chart.xLabels[Math.floor(n / 2)]}
-          </span>
-          <span>{frames ? `${frames.length} frames` : chart.xLabels[n - 1]}</span>
-        </div>
-      )}
+      <div className={`flex justify-between font-mono text-faint ${compact ? 'mt-1.5 text-[10px]' : 'mt-2 text-[11px]'}`}>
+        <span>{raceFrame ? raceFrame.label : chart.xLabels[0]}</span>
+        <span className="hidden sm:inline">
+          {frames ? 'market-cap race · animated' : chart.xLabels[Math.floor(n / 2)]}
+        </span>
+        <span>{frames ? `${frames.length} frames` : chart.xLabels[n - 1]}</span>
+      </div>
       {chart.series.length > 1 && !frames && (
-        <div className={`flex flex-wrap gap-x-4 gap-y-1 ${compact ? 'mt-3' : 'mt-4'}`}>
+        <div className={`flex flex-wrap gap-x-4 gap-y-1 ${compact ? 'mt-2' : 'mt-4'}`}>
           {chart.series.map((s) => (
             <span key={s.label} className="flex items-center gap-1.5 text-[12px] text-muted">
               <span className="h-[3px] w-3 rounded-full" style={{ background: colorVar(s.color) }} />
               {s.label}
-              {!compact && <span className="font-mono tabular-nums text-ink">{format(s.values[shownIndex], chart.unit)}</span>}
+              <span className="font-mono tabular-nums text-ink">{format(s.values[shownIndex], chart.unit)}</span>
             </span>
           ))}
         </div>

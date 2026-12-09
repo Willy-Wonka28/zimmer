@@ -138,7 +138,13 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
   )
 }
 
+const last = (v: number[]) => v[v.length - 1]
+const signed = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`
+
 function ProductShot() {
+  const sol = last(HERO_CHART.series[0].values)
+  const jup = last(HERO_CHART.series[1].values)
+
   return (
     <div className="overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-[0_1px_2px_rgba(15,20,40,0.05),0_40px_80px_-40px_rgba(20,30,70,0.35)]">
       <div className="flex items-center gap-3 border-b border-line bg-sunken px-3 py-2.5 sm:px-4">
@@ -146,11 +152,15 @@ function ProductShot() {
         <span className="mx-auto rounded-md border border-line bg-surface px-2.5 py-1 font-mono text-[10px] text-faint sm:px-3 sm:text-[11px]">zimmer.chat</span>
         <span className="hidden w-[52px] sm:block" />
       </div>
-      <div className="bg-bg px-3 py-3 sm:px-4 sm:py-4">
+      <div className="bg-bg px-3 py-3 sm:px-4 sm:py-3.5">
         <div className="mx-auto flex max-w-2xl flex-col gap-2.5">
           <div className="ml-auto max-w-[88%] rounded-xl rounded-br-sm bg-blue px-3 py-2 text-[12.5px] leading-snug text-white sm:px-3.5 sm:text-[13px]">
             Compare SOL and JUP over the last 30 days
           </div>
+          <p className="text-[12.5px] leading-relaxed text-ink sm:text-[13px]">
+            Over 30 days SOL moved {signed(sol)} and JUP {signed(jup)}. I plotted both as{' '}
+            <span className="font-medium">% change</span> so the two price scales line up.
+          </p>
           <ChartCard chart={HERO_CHART} interactive={false} compact />
         </div>
       </div>

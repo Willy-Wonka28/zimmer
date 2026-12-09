@@ -11,7 +11,7 @@ type ChartCardProps = {
   chart: ChartSpec
   /** Landing product shots are screenshots: the controls should not respond. */
   interactive?: boolean
-  /** A shorter, landscape preview for marketing shots (no control row). */
+  /** A shorter, landscape preview for marketing shots — same UI, tighter chrome. */
   compact?: boolean
 }
 
@@ -104,64 +104,62 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
         <LiveChart chart={chart} replayKey={replay} compact={compact} />
       </div>
 
-      {!compact && (
-        <div
-          className={`flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5 sm:px-4 ${
-            interactive ? '' : 'pointer-events-none select-none'
-          }`}
-        >
-          {interactive && (
-            <div className="flex items-center gap-1">
-              {TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf}
-                  onClick={() => setTimeframe(tf)}
-                  aria-label={`Show ${tf}`}
-                  className={`btn h-8 px-2.5 text-[12.5px] ${tf === timeframe ? 'btn-primary' : 'btn-secondary'}`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
-          )}
+      <div
+        className={`flex flex-wrap items-center gap-2 border-t border-line ${
+          compact ? 'px-2.5 py-1.5 sm:px-3' : 'px-3 py-2.5 sm:px-4'
+        } ${interactive ? '' : 'pointer-events-none select-none'}`}
+      >
+        {interactive && (
+          <div className="flex items-center gap-1">
+            {TIMEFRAMES.map((tf) => (
+              <button
+                key={tf}
+                onClick={() => setTimeframe(tf)}
+                aria-label={`Show ${tf}`}
+                className={`btn h-8 px-2.5 text-[12.5px] ${tf === timeframe ? 'btn-primary' : 'btn-secondary'}`}
+              >
+                {tf}
+              </button>
+            ))}
+          </div>
+        )}
 
-          <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <button
-              className="btn btn-secondary h-8 px-3 text-[12.5px]"
-              disabled={!interactive}
-              onClick={() => setReplay((r) => r + 1)}
-            >
-              <Refresh className="h-3.5 w-3.5" />
-              Replay
-            </button>
-            <button
-              className="btn btn-secondary h-8 px-3 text-[12.5px]"
-              disabled={!interactive}
-              onClick={openEmbed}
-              aria-expanded={embedOpen}
-            >
-              <Code className="h-3.5 w-3.5" />
-              Embed
-            </button>
-            <button
-              className="btn btn-secondary h-8 px-3 text-[12.5px]"
-              disabled={!interactive || busy !== null}
-              onClick={() => exportAs('gif')}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {busy === 'gif' ? '…' : 'GIF'}
-            </button>
-            <button
-              className="btn btn-secondary h-8 px-3 text-[12.5px]"
-              disabled={!interactive || busy !== null}
-              onClick={() => exportAs('mp4')}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {busy === 'mp4' ? '…' : 'MP4'}
-            </button>
-          </span>
-        </div>
-      )}
+        <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          <button
+            className={`btn btn-secondary ${compact ? 'h-7 px-2 text-[11.5px]' : 'h-8 px-3 text-[12.5px]'}`}
+            disabled={!interactive}
+            onClick={() => setReplay((r) => r + 1)}
+          >
+            <Refresh className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            Replay
+          </button>
+          <button
+            className={`btn btn-secondary ${compact ? 'h-7 px-2 text-[11.5px]' : 'h-8 px-3 text-[12.5px]'}`}
+            disabled={!interactive}
+            onClick={openEmbed}
+            aria-expanded={embedOpen}
+          >
+            <Code className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            Embed
+          </button>
+          <button
+            className={`btn btn-secondary ${compact ? 'h-7 px-2 text-[11.5px]' : 'h-8 px-3 text-[12.5px]'}`}
+            disabled={!interactive || busy !== null}
+            onClick={() => exportAs('gif')}
+          >
+            <Download className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            {busy === 'gif' ? '…' : 'GIF'}
+          </button>
+          <button
+            className={`btn btn-secondary ${compact ? 'h-7 px-2 text-[11.5px]' : 'h-8 px-3 text-[12.5px]'}`}
+            disabled={!interactive || busy !== null}
+            onClick={() => exportAs('mp4')}
+          >
+            <Download className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            {busy === 'mp4' ? '…' : 'MP4'}
+          </button>
+        </span>
+      </div>
 
       <AnimatePresence initial={false}>
         {embedOpen && (
@@ -183,7 +181,7 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
         )}
       </AnimatePresence>
 
-      {!compact && <AttributionFooter sourceKind={chart.sourceKind} />}
+      <AttributionFooter sourceKind={chart.sourceKind} compact={compact} />
     </div>
   )
 }
@@ -192,23 +190,33 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
  * Exactly one official attribution line — never both sources, never neither.
  * The attribution surface is always white so the CoinGecko lockup reads correctly.
  */
-export function AttributionFooter({ sourceKind }: { sourceKind: ChartSpec['sourceKind'] }) {
+export function AttributionFooter({
+  sourceKind,
+  compact = false,
+}: {
+  sourceKind: ChartSpec['sourceKind']
+  compact?: boolean
+}) {
   const href = sourceKind === 'coingecko' ? 'https://www.coingecko.com/en/api' : 'https://www.geckoterminal.com'
 
   return (
-    <div className="flex justify-center border-t border-line bg-white px-3 py-2.5 sm:px-4">
+    <div className={`flex justify-center border-t border-line bg-white ${compact ? 'px-3 py-1.5' : 'px-3 py-2.5 sm:px-4'}`}>
       <a
         href={href}
         target="_blank"
         rel="noreferrer noopener"
-        className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] text-faint transition-colors duration-200 ease-in-out hover:text-ink"
+        className={`inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 text-faint transition-colors duration-200 ease-in-out hover:text-ink ${
+          compact ? 'text-[11.5px]' : 'text-[13px]'
+        }`}
       >
-        <span className="font-serif text-[16px] leading-none text-ink sm:text-[20px]">Zimmer</span>
+        <span className={`font-serif leading-none text-ink ${compact ? 'text-[14px]' : 'text-[16px] sm:text-[20px]'}`}>Zimmer</span>
         <span className="leading-none text-faint">;</span>
         <img
           src="/brand/powered-by-coingecko.avif"
           alt="Powered by CoinGecko"
-          className="h-[30px] w-auto max-w-[65vw] object-contain sm:h-[45px] sm:max-w-none"
+          className={`w-auto max-w-[65vw] object-contain ${
+            compact ? 'h-[24px] sm:h-[28px]' : 'h-[30px] sm:h-[45px] sm:max-w-none'
+          }`}
         />
       </a>
     </div>
