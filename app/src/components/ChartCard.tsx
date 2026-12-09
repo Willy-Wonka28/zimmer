@@ -17,13 +17,45 @@ type ChartCardProps = {
 export function ChartCard({ chart, interactive = true }: ChartCardProps) {
   const [replay, setReplay] = useState(0)
   const [embedOpen, setEmbedOpen] = useState(false)
+  const [embedReady, setEmbedReady] = useState(false)
   const [copied, setCopied] = useState(false)
   const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>('30d')
   const [busy, setBusy] = useState<'gif' | 'mp4' | null>(null)
 
-  const embed = `<iframe src="${location.origin}/e/${chart.id}" width="640" height="360" frameborder="0" loading="lazy" title="Zimmer chart"></iframe>`
+  // Server returns the canonical snippet (PUBLIC_BASE_URL in prod). The local
+  // origin is only the pre-registration placeholder.
+  const [embed, setEmbed] = useState(
+    `<iframe src="${location.origin}/e/${chart.id}" width="640" height="360" frameborder="0" loading="lazy" title="Zimmer chart"></iframe>`,
+  )
+
+  /** Demo charts need to be handed to the server before /e/:id exists. */
+  const ensureRegistered = async () => {
+    if (embedReady) return
+    try {
+      const res = await fetch(`/api/charts/${encodeURIComponent(chart.id)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(chart),
+      })
+      if (res.ok) {
+        const body = await res.json().catch(() => null)
+        if (body?.snippet) setEmbed(body.snippet)
+        setEmbedReady(true)
+      }
+    } catch {
+      /* embed stays unavailable; export still works */
+    }
+  }
+
+  const openEmbed = () => {
+    setEmbedOpen((open) => {
+      if (!open) void ensureRegistered()
+      return !open
+    })
+  }
 
   const copy = async () => {
+    await ensureRegistered()
     try {
       await navigator.clipboard.writeText(embed)
     } catch {
@@ -102,7 +134,7 @@ export function ChartCard({ chart, interactive = true }: ChartCardProps) {
           <button
             className="btn btn-secondary h-8 px-3 text-[12.5px]"
             disabled={!interactive}
-            onClick={() => setEmbedOpen((o) => !o)}
+            onClick={openEmbed}
             aria-expanded={embedOpen}
           >
             <Code className="h-3.5 w-3.5" />

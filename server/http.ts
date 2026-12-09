@@ -17,6 +17,7 @@ import { paymentPlans } from './payments/plans.ts'
 import { renderGif } from './export/gif.ts'
 import { renderMp4 } from './export/mp4.ts'
 import { pickAttribution } from './pipeline/attribution.ts'
+import { buildEmbedSnippet } from './export/snippet.ts'
 import { createPersistence } from './storage.ts'
 import { loadConfig, hasRealKey } from './config.ts'
 
@@ -52,12 +53,15 @@ export function createApp(opts: any = {}) {
     createAccountStore(persistence.enabled ? persistence.state.accounts : {}, {
       onChange: (accounts) => persistence.saveAccounts(accounts),
     })
+  /** Finished artifacts: memory cache in front of DATA_DIR/artifacts. */
+  const artifacts = opts.artifacts ?? createArtifactStore(persistence)
   const pipeline =
     opts.pipeline ??
     createPipeline({
       mcpClient,
       llm,
       store,
+      artifacts,
       publicBaseUrl: config.publicBaseUrl,
       // Payment is only "verified" when a real on-chain payment credited this account.
       verifyPayment: (wallet) => store.hasPaidAccess(wallet),
@@ -77,9 +81,6 @@ export function createApp(opts: any = {}) {
       usedSignatures: new Set(persistence.usedSignatures()),
       onSignatureUsed: (signature) => persistence.addSignature(signature),
     })
-
-  /** Finished artifacts: memory cache in front of DATA_DIR/artifacts. */
-  const artifacts = opts.artifacts ?? createArtifactStore(persistence)
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
@@ -173,7 +174,6 @@ export function createApp(opts: any = {}) {
 
         if (result.ok && result.kind === 'chart') {
           const { export: media, ...rest } = result
-          artifacts.set(result.chart.id, { chart: result.chart, attribution: result.attribution, ...media })
           return json(res, 200, {
             ...rest,
             exports: {
@@ -187,6 +187,33 @@ export function createApp(opts: any = {}) {
         return json(res, result.kind === 'invalid' ? 400 : 200, safe)
       }
 
+      // Register a chart so /e/:id works before anyone presses Export.
+      // Demo charts live only in the browser, so the client posts the spec.
+      const registerMatch = url.pathname.match(/^\/api\/charts\/([^/]+)$/)
+      if (registerMatch && req.method === 'POST') {
+        const id = decodeURIComponent(registerMatch[1])
+        const chart = await readJson(req)
+        const existing = artifacts.get(id)
+        const attribution = pickAttribution(chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko')
+        const artifact = {
+          chart: { ...chart, id },
+          attribution,
+          gif: existing?.gif ?? renderGif(chart, attribution),
+          ...(existing?.mp4 ? { mp4: existing.mp4 } : {}),
+        }
+        artifacts.set(id, artifact)
+        return json(res, 200, {
+          ok: true,
+          id,
+          exports: { gif: `/api/charts/${id}/export?format=gif` },
+          embed: `/e/${id}`,
+          snippet: buildEmbedSnippet(id, {
+            base: config.publicBaseUrl,
+            source: chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko',
+          }),
+        })
+      }
+
       const exportMatch = url.pathname.match(/^\/api\/charts\/([^/]+)\/export$/)
 
       // Demo charts live only in the browser, so they never hit the pipeline.
@@ -195,19 +222,20 @@ export function createApp(opts: any = {}) {
         const id = decodeURIComponent(exportMatch[1])
         const format = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'gif'
         const chart = await readJson(req)
-        const values = chartValues(chart)
-        const gif = renderGif({ values, title: chart?.title })
-        let mp4: Buffer | null = null
-        if (format === 'mp4') {
+        const attribution = pickAttribution(chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko')
+        const existing = artifacts.get(id)
+        const gif = existing?.gif ?? renderGif(chart, attribution)
+        let mp4: Buffer | null = existing?.mp4 ?? null
+        if (format === 'mp4' && !mp4) {
           try {
-            mp4 = await renderMp4({ values })
+            mp4 = await renderMp4(chart, attribution)
           } catch (err) {
             return json(res, 503, { ok: false, error: err?.message ?? 'mp4 encoder unavailable' })
           }
         }
         artifacts.set(id, {
           chart: { ...chart, id },
-          attribution: pickAttribution(chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko'),
+          attribution,
           gif,
           ...(mp4 ? { mp4 } : {}),
         })
@@ -222,10 +250,21 @@ export function createApp(opts: any = {}) {
       }
 
       if (exportMatch && req.method === 'GET') {
-        const artifact = artifacts.get(decodeURIComponent(exportMatch[1]))
+        const id = decodeURIComponent(exportMatch[1])
+        const artifact = artifacts.get(id)
         if (!artifact) return json(res, 404, { ok: false, error: 'chart not found' })
         const format = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'gif'
-        const buf = format === 'mp4' ? artifact.mp4 : artifact.gif
+        let buf = format === 'mp4' ? artifact.mp4 : artifact.gif
+        if (!buf && artifact.chart) {
+          // Artifact registered for embedding but its media has not been built yet.
+          try {
+            buf = format === 'mp4' ? await renderMp4(artifact.chart, artifact.attribution) : renderGif(artifact.chart, artifact.attribution)
+          } catch (err) {
+            return json(res, 503, { ok: false, error: err?.message ?? `${format} encoder unavailable` })
+          }
+          artifact[format] = buf
+          artifacts.set(id, artifact)
+        }
         if (!buf) return json(res, 404, { ok: false, error: `${format} export not available for this chart` })
         res.writeHead(200, {
           'content-type': format === 'mp4' ? 'video/mp4' : 'image/gif',
@@ -238,8 +277,13 @@ export function createApp(opts: any = {}) {
 
       const embedMatch = url.pathname.match(/^\/e\/([^/]+)$/)
       if (embedMatch && req.method === 'GET') {
-        const artifact = artifacts.get(decodeURIComponent(embedMatch[1]))
+        const id = decodeURIComponent(embedMatch[1])
+        const artifact = artifacts.get(id)
         if (!artifact) return html(res, 404, '<h1>Chart not found</h1>')
+        if (!artifact.gif && artifact.chart) {
+          artifact.gif = renderGif(artifact.chart, artifact.attribution)
+          artifacts.set(id, artifact)
+        }
         return html(res, 200, embedHtml(artifact, config))
       }
 
@@ -296,14 +340,18 @@ async function handleMcp(mcp: any, rpc: any, wallet: string) {
 
 function embedHtml(artifact, config) {
   const a = artifact.attribution
+  const powered =
+    a.source === 'geckoterminal'
+      ? '<span class="powered">Powered by GeckoTerminal</span>'
+      : `<img src="${a.logo.src}" alt="Powered by CoinGecko">`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(artifact.chart.title)} · Zimmer</title>
 <style>body{margin:0;background:#fcfbfc;font-family:system-ui,sans-serif;color:#0e1116;display:flex;flex-direction:column;min-height:100vh}
 main{flex:1;display:grid;place-items:center;padding:16px}img{max-width:100%;border-radius:12px;border:1px solid #e7e6ec}
 footer{padding:10px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;justify-content:center}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
-footer a:hover{color:#0e1116}footer .zimmer{font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1;color:#0e1116}footer img{height:45px;width:auto}</style></head>
+footer a:hover{color:#0e1116}footer .zimmer{font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1;color:#0e1116}footer img{height:45px;width:auto}footer .powered{font-size:13px;color:#8a91a0}</style></head>
 <body><main><img src="/api/charts/${encodeURIComponent(artifact.chart.id)}/export?format=gif" alt="${escapeHtml(artifact.chart.title)}"></main>
-<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><span class="zimmer">Zimmer</span><span>;</span><img src="${a.logo.src}" alt="Powered by CoinGecko"></a></footer>
+<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><span class="zimmer">Zimmer</span><span>;</span>${powered}</a></footer>
 </body></html>`
 }
 
@@ -347,28 +395,6 @@ async function serveStatic(pathname, res) {
       })
     }
   }
-}
-
-/** Pull a numeric series out of any chart spec so demo charts can be rendered. */
-function chartValues(chart): number[] {
-  const c = chart ?? {}
-  if (Array.isArray(c.candles) && c.candles.length) {
-    return c.candles.map((x) => Number(x?.c)).filter(Number.isFinite)
-  }
-  if (Array.isArray(c.series) && c.series.length) {
-    const vals = c.series[0]?.values
-    if (Array.isArray(vals) && vals.length) return vals.map(Number).filter(Number.isFinite)
-  }
-  if (Array.isArray(c.frames) && c.frames.length) {
-    return c.frames.map((f) => Number(f?.items?.[0]?.value)).filter(Number.isFinite)
-  }
-  if (Array.isArray(c.bubbles) && c.bubbles.length) {
-    return c.bubbles.map((b) => Number(b?.y)).filter(Number.isFinite)
-  }
-  if (Array.isArray(c.values) && c.values.length) {
-    return c.values.map(Number).filter(Number.isFinite)
-  }
-  return [1, 2, 3, 4]
 }
 
 function readJson(req): Promise<any> {

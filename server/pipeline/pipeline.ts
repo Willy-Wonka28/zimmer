@@ -111,16 +111,23 @@ export function createPipeline(deps) {
       const chart = buildChart({ chartType, params, data, source, title: req.title, insight })
       const id = chart.id
 
-      const gif = renderGif({ values: data.series })
+      const gif = deps.artifacts?.get(id)?.gif ?? renderGif(chart, attribution)
       // A real H.264 clip. If the host has no encoder we keep the chart and GIF
       // and simply leave MP4 out rather than pretending a stub is video.
-      let mp4: Buffer | null = null
-      try {
-        mp4 = await renderMp4({ values: data.series })
-      } catch (err) {
-        console.error('[zimmer] mp4 export unavailable:', err?.message ?? err)
+      let mp4: Buffer | null = deps.artifacts?.get(id)?.mp4 ?? null
+      if (!mp4) {
+        try {
+          mp4 = await renderMp4(chart, attribution)
+        } catch (err) {
+          console.error('[zimmer] mp4 export unavailable:', err?.message ?? err)
+        }
       }
       const embed = buildEmbedSnippet(id, { source, base: deps.publicBaseUrl })
+
+      // Both front doors share one artifact store: an MCP-generated chart must
+      // resolve at the same /api/charts/:id/export and /e/:id URLs as a
+      // website-generated one.
+      deps.artifacts?.set(id, { chart, attribution, gif, ...(mp4 ? { mp4 } : {}) })
 
       store.increment(req.wallet)
       if (quota.decision === 'zimmer-paid' && account.unlimited !== true) {
@@ -134,6 +141,10 @@ export function createPipeline(deps) {
         chartType,
         params,
         artifact: `/api/charts/${id}/export?format=gif`,
+        exports: {
+          gif: `/api/charts/${id}/export?format=gif`,
+          ...(mp4 ? { mp4: `/api/charts/${id}/export?format=mp4` } : {}),
+        },
         embed,
         attribution,
         caption,

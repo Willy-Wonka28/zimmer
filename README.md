@@ -31,6 +31,8 @@ Replace the stub URLs with the deployed platform and MCP endpoint.
 - Data: CoinGecko hosted MCP server, code mode via `search_docs` and `execute`.
 - Access: sign in with a Solana wallet for 10 free charts, then buy a verified Solana pack:
   Pro (30 charts) or Flo (unlimited).
-- Output: animated chart, real H.264 MP4, GIF, iframe embed, and the required attribution.
+- Output: animated chart, real H.264 MP4 (1920×1080), GIF (960×540), iframe embed, and the required
+  attribution. Exports are rendered from the same chart spec as the site via SVG → resvg → ffmpeg.
 - State: accounts, spent payment signatures, and chart artifacts persist under `DATA_DIR`
-  (mount a Railway volume at `/data`). With no `DATA_DIR`, state is memory-only.
+  (`./data` locally, a Railway volume at `/data` in production). With no `DATA_DIR`, state is
+  memory-only; `data/` is gitignored.
