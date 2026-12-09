@@ -1,10 +1,26 @@
-# Zimmer
+<p align="center">
+  <img src="app/public/brand/banner.png" alt="Zimmer: type what you want to see, get a live animated crypto chart" width="100%" />
+</p>
 
-Type what you want to see. Get a live, animated crypto chart you can embed anywhere.
+<p align="center">
+  <img alt="React 18.3" src="https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black" />
+  <img alt="Vite 6.4" src="https://img.shields.io/badge/Vite-6.4-646CFF?logo=vite&logoColor=white" />
+  <img alt="TypeScript 5.9" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" />
+  <img alt="Node >=22" src="https://img.shields.io/badge/Node-%3E%3D22-339933?logo=node.js&logoColor=white" />
+  <img alt="Status: prototype" src="https://img.shields.io/badge/status-prototype-f4c25b" />
+</p>
 
-Zimmer reads CoinGecko and GeckoTerminal data through CoinGecko's hosted MCP server, turns a plain
-request into an animated chart, and adds one computed insight. Every chart can be exported as a static
-GIF or MP4, or embedded as a live iframe that stays current after publishing (refreshes every 180s).
+<p align="center">
+  <a href="https://zimmer.example">Website</a> ·
+  <a href="https://zimmer.example/mcp">MCP Endpoint</a> ·
+  <a href="">Video Demo</a>
+</p>
+
+---
+
+**Zimmer turns a plain sentence into a live, animated crypto chart you can embed anywhere.** Type what you want to see — market caps, coin or pool OHLCV candles, pool liquidity, or token holder history — and Zimmer fetches the data, draws the chart, and writes one computed insight.
+
+Writers and newsletters can drop the iframe embed straight into any post and it stays current after publishing (refreshes every 180s), or export static GIF/MP4 clips on demand.
 
 ## Try it yourself
 
