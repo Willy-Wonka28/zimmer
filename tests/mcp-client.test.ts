@@ -4,17 +4,15 @@ import { createServer } from 'node:http'
 import { createCoinGeckoMcpClient } from '../server/mcp/client.ts'
 
 /**
- * A miniature CoinGecko MCP server that enforces the Streamable HTTP rules that
- * broke production:
+ * Miniature CoinGecko MCP servers that reproduce the live protocol:
  *   - requests need an `initialize` handshake and a `Mcp-Session-Id` header;
- *   - `execute` returns its value wrapped in `{ result: ... }`.
+ *   - `execute` returns its value wrapped in `{ result: ... }` inside text content;
+ *   - the Pro host rejects a key that is not on the Pro plan with 401.
  */
-let server
-let base
-const seen = { missingSession: 0, initialized: false, executed: 0 }
+function mcpServer({ rejectKey = false } = {}) {
+  const seen = { missingSession: 0, initialized: 0, executed: 0, rejected: 0 }
 
-before(async () => {
-  server = createServer((req, res) => {
+  const server = createServer((req, res) => {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
@@ -22,7 +20,13 @@ before(async () => {
       const session = req.headers['mcp-session-id']
 
       if (rpc.method === 'initialize') {
-        seen.initialized = true
+        if (rejectKey) {
+          seen.rejected++
+          res.writeHead(401, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'invalid_token', error_description: 'Missing or invalid access token' }))
+          return
+        }
+        seen.initialized++
         res.writeHead(200, {
           'content-type': 'application/json',
           'mcp-session-id': 'test-session-123',
@@ -60,16 +64,23 @@ before(async () => {
 
       if (rpc.method === 'tools/call' && rpc.params?.name === 'execute') {
         seen.executed++
-        // Newer servers wrap the run() return value under `result`.
-        const text = JSON.stringify({
-          result: {
-            market_caps: [
-              [1700000000000, 100],
-              [1700086400000, 111],
-              [1700172800000, 105],
-            ],
-          },
-        })
+        const code = String(rpc.params?.arguments?.code ?? '')
+        const value = code.includes('holdersChart')
+          ? {
+              // Live shape: ISO date strings, not epoch ms.
+              holders: [
+                ['2026-11-14T00:00:00.000Z', 10],
+                ['2026-11-15T00:00:00.000Z', 12],
+              ],
+            }
+          : {
+              market_caps: [
+                [1700000000000, 100],
+                [1700086400000, 111],
+                [1700172800000, 105],
+              ],
+            }
+        const text = JSON.stringify({ result: value })
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(
           JSON.stringify({
@@ -85,33 +96,83 @@ before(async () => {
       res.end()
     })
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  base = `http://127.0.0.1:${server.address().port}`
+
+  return { server, seen }
+}
+
+let ok
+let pro
+let okBase
+let proBase
+
+before(async () => {
+  ok = mcpServer()
+  pro = mcpServer({ rejectKey: true })
+  await new Promise<void>((resolve) => ok.server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => pro.server.listen(0, '127.0.0.1', resolve))
+  okBase = `http://127.0.0.1:${ok.server.address().port}`
+  proBase = `http://127.0.0.1:${pro.server.address().port}`
 })
 
-after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+after(async () => {
+  await Promise.all(
+    [ok, pro].map(({ server }) => new Promise<void>((resolve) => server.close(() => resolve()))),
+  )
+})
 
 test('client initializes a session before calling tools', async () => {
-  const client = createCoinGeckoMcpClient({ url: base })
+  const before = ok.seen.initialized
+  const client = createCoinGeckoMcpClient({ url: okBase, freeUrl: okBase })
   const data = await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
-  assert.equal(seen.initialized, true)
-  assert.equal(seen.missingSession, 0)
-  assert.ok(seen.executed >= 1)
+  assert.equal(ok.seen.initialized - before, 1)
+  assert.equal(ok.seen.missingSession, 0)
+  assert.ok(ok.seen.executed >= 1)
   assert.ok(data.series.length > 1)
   assert.equal(data.series[1], 111)
 })
 
 test('client unwraps the execute result envelope', async () => {
-  const client = createCoinGeckoMcpClient({ url: base })
+  const client = createCoinGeckoMcpClient({ url: okBase, freeUrl: okBase })
   const data = await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
   assert.equal(data.series.length, 3)
   assert.equal(data.xLabels.length, 3)
 })
 
+test('token-holder history keeps ISO-date rows instead of dropping them', async () => {
+  const client = createCoinGeckoMcpClient({ url: okBase, freeUrl: okBase })
+  const data = await client.call('get_token_holders_chart', {
+    network: 'solana',
+    tokenAddress: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    days: 30,
+  })
+  assert.deepEqual(data.series, [10, 12])
+  assert.equal(data.xLabels.length, 2)
+  assert.equal(data.xLabels[0], 'Nov 14')
+})
+
 test('session is reused across calls', async () => {
-  const client = createCoinGeckoMcpClient({ url: base })
+  const client = createCoinGeckoMcpClient({ url: okBase, freeUrl: okBase })
   await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
-  const before = seen.missingSession
+  const before = ok.seen.missingSession
   await client.call('get_coins_market_chart', { coins: ['solana'], days: 7 })
-  assert.equal(seen.missingSession, before)
+  assert.equal(ok.seen.missingSession, before)
+})
+
+test('a key the Pro host rejects falls back to the public MCP host', async () => {
+  // This is the production 401: a Demo-plan key sent to the Pro host.
+  const rejectedBefore = pro.seen.rejected
+  const initializedBefore = ok.seen.initialized
+  const client = createCoinGeckoMcpClient({ url: proBase, freeUrl: okBase, apiKey: 'CG-demo-plan-key' })
+  const data = await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
+  assert.equal(pro.seen.rejected - rejectedBefore, 1, 'Pro host should be tried exactly once')
+  assert.equal(ok.seen.initialized - initializedBefore, 1, 'public host should complete the handshake')
+  assert.equal(data.series.length, 3)
+})
+
+test('fallback is remembered, not retried on every call', async () => {
+  const client = createCoinGeckoMcpClient({ url: proBase, freeUrl: okBase, apiKey: 'CG-demo-plan-key' })
+  await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
+  const rejected = pro.seen.rejected
+  await client.call('get_coin_market_chart', { coinId: 'ethereum', days: 7 })
+  assert.equal(pro.seen.rejected, rejected)
 })

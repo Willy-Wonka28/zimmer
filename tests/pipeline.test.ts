@@ -60,6 +60,24 @@ test('candlestick uses GeckoTerminal tool and attribution', async () => {
   assert.equal(r.attribution.text, 'Zimmer; Powered by GeckoTerminal')
 })
 
+test('the two reported prompts map to the right live tools and params', async () => {
+  const marketCap = deps()
+  const pipelineA = createPipeline(marketCap.d)
+  const a = await pipelineA.run({ prompt: 'Solana market cap over the last 90 days', wallet: 'p1' })
+  assert.equal(a.kind, 'chart')
+  assert.equal(marketCap.calls[0].tool, 'get_coin_market_chart')
+  assert.equal(marketCap.calls[0].params.metric, 'solana_market_cap')
+  assert.equal(marketCap.calls[0].params.days, 90)
+
+  const compare = deps()
+  const pipelineB = createPipeline(compare.d)
+  const b = await pipelineB.run({ prompt: 'ETH vs SOL, 7days', wallet: 'p2' })
+  assert.equal(b.kind, 'chart')
+  assert.equal(compare.calls[0].tool, 'get_coins_market_chart')
+  assert.equal(compare.calls[0].params.days, 7)
+  assert.deepEqual([...compare.calls[0].params.coins].sort(), ['ethereum', 'solana'])
+})
+
 test('decline is a normal chat message, not an error', async () => {
   const { d } = deps()
   const pipeline = createPipeline(d)

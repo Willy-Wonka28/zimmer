@@ -16,9 +16,9 @@ import { zimmerToolDefinitions } from '../mcp/tools.ts'
 const SYSTEM_CLASSIFY = `You are Zimmer's intent gate. Decide whether the user's request can be answered with one of the available CoinGecko / GeckoTerminal data tools.
 Output raw JSON ONLY — no markdown, no \`\`\`json fences, no prose: {"answerable": boolean, "tool": string|null, "reason": string}.
 - Pick a tool name from the list, exactly as spelled.
-- Specialised chart requests (candles/OHLCV/pool) -> get_pool_ohlcv.
-- Solana market-cap history / bar race -> get_coin_market_chart.
-- Solana ecosystem metric over time -> get_global_market_data.
+- Candles for a named coin -> get_coin_ohlc. Candles for a named pool -> get_pool_ohlcv.
+- Market-cap history / bar race -> get_coins_market_chart (up to 10 coins); one coin -> get_coin_market_chart.
+- Solana ecosystem volume over time -> get_coin_market_chart with metric "solana_dex_volume".
 - Solana movers / bubble clusters -> get_trending_pools.
 - Never answer with data tools for poems, opinions, predictions, financial advice, transactions, SQL, or anything outside market/on-chain data.`
 

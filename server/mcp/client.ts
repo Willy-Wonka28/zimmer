@@ -10,17 +10,56 @@
  * stub data so the app and the stub test suite run end to end without a key.
  */
 
-export function createCoinGeckoMcpClient({ url, apiKey, model = 'mcp', fetchImpl = fetch }) {
-  let nextId = 1
-  let discovered = null
-  let initialized = false
-  let sessionId = null
-  let initPromise = null
+const FREE_MCP_URL = 'https://mcp.api.coingecko.com/mcp'
 
-  const baseHeaders = {
+function isFreeMcp(url) {
+  return typeof url === 'string' && url.includes('mcp.api.coingecko.com')
+}
+
+function baseHeaders() {
+  return {
     'content-type': 'application/json',
     accept: 'application/json, text/event-stream',
-    ...(apiKey ? { 'x-cg-pro-api-key': apiKey } : {}),
+  }
+}
+
+/** Bound every upstream call so a stalled MCP request cannot hang the API. */
+function timeoutSignal(ms = 30_000) {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ms)
+    : undefined
+}
+
+export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetchImpl = fetch, freeUrl = FREE_MCP_URL }) {
+  let nextId = 1
+  let discovered = null
+  let initPromise = null
+  /** The transport/auth pair that successfully initialized. */
+  let active = null
+
+  /**
+   * Verified against the live servers (2026-12-10):
+   *   - `mcp.api.coingecko.com` initializes with no auth (and ignores key headers).
+   *   - `mcp.pro-api.coingecko.com` answers `401 invalid_token` for anything that
+   *     is not a valid Pro-plan key. Demo keys belong on the public host.
+   * So: try the Pro host with the key only when a key is configured, then fall
+   * back to the public host. This is what a Demo key (or a key the Pro host
+   * rejects) needs; a real Pro key still gets the Pro host on the first try.
+   */
+  function candidates() {
+    if (apiKey && !isFreeMcp(url)) {
+      return [
+        { url, headers: { 'x-cg-pro-api-key': apiKey }, label: 'Pro MCP' },
+        { url: freeUrl, headers: {}, label: 'public MCP (key rejected by Pro host)' },
+      ]
+    }
+    if (isFreeMcp(url)) {
+      return [{ url, headers: {}, label: 'public MCP' }]
+    }
+    return [
+      { url, headers: {}, label: 'configured MCP' },
+      { url: freeUrl, headers: {}, label: 'public MCP' },
+    ]
   }
 
   /**
@@ -29,56 +68,89 @@ export function createCoinGeckoMcpClient({ url, apiKey, model = 'mcp', fetchImpl
    * rejected with 400 "Mcp-Session-Id header is required".
    */
   async function ensureSession() {
-    if (initialized) return
+    if (active) return active
     if (!initPromise) {
       initPromise = (async () => {
-        const res = await fetchImpl(url, {
-          method: 'POST',
-          headers: baseHeaders,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: nextId++,
-            method: 'initialize',
-            params: {
-              protocolVersion: '2024-11-05',
-              capabilities: {},
-              clientInfo: { name: 'zimmer', version: '0.1.0' },
-            },
-          }),
-        })
-        if (!res.ok) throw new Error(`CoinGecko MCP HTTP ${res.status}`)
-        sessionId = res.headers?.get?.('mcp-session-id') ?? null
-        await res.text()
-        initialized = true
-        // Best-effort completion notification; some servers return 202 with no body.
-        if (sessionId) {
+        const failures = []
+        for (const candidate of candidates()) {
+          const headers = { ...baseHeaders(), ...candidate.headers }
           try {
-            await fetchImpl(url, {
+            const res = await fetchImpl(candidate.url, {
               method: 'POST',
-              headers: { ...baseHeaders, 'mcp-session-id': sessionId },
-              body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+              headers,
+              signal: timeoutSignal(),
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: nextId++,
+                method: 'initialize',
+                params: {
+                  protocolVersion: '2024-11-05',
+                  capabilities: {},
+                  clientInfo: { name: 'zimmer', version: '0.1.0' },
+                },
+              }),
             })
-          } catch {
-            /* the session is still usable */
+            const body = await res.text()
+            if (res.status === 401 || res.status === 403) {
+              failures.push(`${candidate.label}: HTTP ${res.status}`)
+              continue
+            }
+            if (!res.ok) {
+              failures.push(`${candidate.label}: HTTP ${res.status} ${body.slice(0, 120)}`)
+              continue
+            }
+            const sessionId = res.headers?.get?.('mcp-session-id') ?? null
+            // Best-effort completion notification; some servers return 202 with no body.
+            if (sessionId) {
+              try {
+                await fetchImpl(candidate.url, {
+                  method: 'POST',
+                  headers: { ...headers, 'mcp-session-id': sessionId },
+                  signal: timeoutSignal(),
+                  body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+                })
+              } catch {
+                /* the session is still usable */
+              }
+            }
+            console.log(`[zimmer] CoinGecko MCP connected (${candidate.label})`)
+            return { ...candidate, headers, sessionId }
+          } catch (err) {
+            failures.push(`${candidate.label}: ${err?.message ?? err}`)
           }
         }
-      })().finally(() => {
-        initPromise = null
-      })
+        throw new Error(
+          `CoinGecko MCP auth failed (${failures.join('; ')}). ` +
+            'Check COINGECKO_API_KEY: Demo keys use the public MCP host, Pro keys the pro host.',
+        )
+      })()
+        .then((session) => {
+          active = session
+          return session
+        })
+        .finally(() => {
+          initPromise = null
+        })
     }
-    await initPromise
+    return initPromise
   }
 
   async function rpc(method, params) {
-    await ensureSession()
-    const res = await fetchImpl(url, {
+    const session = await ensureSession()
+    const res = await fetchImpl(session.url, {
       method: 'POST',
       headers: {
-        ...baseHeaders,
-        ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+        ...session.headers,
+        ...(session.sessionId ? { 'mcp-session-id': session.sessionId } : {}),
       },
+      signal: timeoutSignal(45_000),
       body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
     })
+    if (res.status === 401 || res.status === 403) {
+      // The key/session pairing changed; renegotiate on the next call.
+      active = null
+      throw new Error(`CoinGecko MCP HTTP ${res.status}`)
+    }
     if (!res.ok) throw new Error(`CoinGecko MCP HTTP ${res.status}`)
     const text = await res.text()
     const payload = parseMaybeSse(text)
@@ -202,13 +274,16 @@ export function codeForTool(tool, params) {
     }
     case 'get_token_holders_chart': {
       const network = params.network ?? 'solana'
-      const timeframe = (params.days ?? 30) <= 7 ? 'hour' : 'day'
+      // The SDK type is `{ network, days?: '7' | '30' | 'max' }` — there is no
+      // `timeframe` field (the generated types reject it).
+      const requested = Number(params.days ?? 30)
+      const days = requested <= 7 ? '7' : requested <= 30 ? '30' : 'max'
       return `async function run(client) {
   const res = await client.onchain.networks.tokens.holdersChart.get(${q(params.tokenAddress)}, {
     network: ${q(network)},
-    timeframe: ${q(timeframe)}
+    days: ${q(days)}
   });
-  return { holders: res?.data?.attributes?.holders_list ?? res?.data ?? res };
+  return { holders: res?.data?.attributes?.token_holders_list ?? [] };
 }`
     }
     case 'get_pool_info': {
@@ -225,7 +300,8 @@ export function codeForTool(tool, params) {
       currency: 'usd'
     })
   ]);
-  const reserve = Number(pool?.data?.attributes?.reserve_in_usd ?? 0);
+  const record = Array.isArray(pool?.data) ? pool.data[0] : pool?.data;
+  const reserve = Number(record?.attributes?.reserve_in_usd ?? record?.reserve_in_usd ?? 0);
   return { reserve_in_usd: reserve, ohlcv: ohlcv?.data?.attributes?.ohlcv_list ?? [] };
 }`
     }
@@ -239,7 +315,7 @@ function normalizeExecute(tool, result, params) {
   switch (tool) {
     case 'get_coin_market_chart': {
       const metric =
-        params.metric === 'solana_dex_volume'
+        params.metric === 'solana_dex_volume' || params.metric === 'coin_volume'
           ? 'total_volumes'
           : params.metric === 'coin_price'
             ? 'prices'
@@ -306,21 +382,26 @@ function normalizeExecute(tool, result, params) {
       }
     }
     case 'get_token_holders_chart': {
+      // `token_holders_list` is [[ISO timestamp, holder_count], ...] — the
+      // timestamp is a date string, not epoch ms, so `toPairs` would drop it.
       const rawRows = Array.isArray(payload?.holders) ? payload.holders : []
-      const points = toPairs(
-        rawRows.map((r) =>
-          Array.isArray(r) ? r : [r?.timestamp ?? r?.t ?? r?.date, r?.holders ?? r?.holder_count ?? r?.count ?? r?.value],
-        ),
-      )
+      const points = rawRows
+        .map((r) =>
+          Array.isArray(r)
+            ? r
+            : [r?.timestamp ?? r?.t ?? r?.date, r?.holders ?? r?.holder_count ?? r?.count ?? r?.value],
+        )
+        .map(([t, v]) => [t, Number(v)])
+        .filter(([, v]) => Number.isFinite(v))
       return { series: points.map((p) => p[1]), xLabels: points.map((p) => labelFromTs(p[0])) }
     }
     case 'get_pool_info': {
+      // The API publishes the *current* reserve only — no reserve history. So we
+      // plot the real per-period USD volume (which it does publish) instead of
+      // inventing a historical liquidity line, and carry the reserve as metadata.
       const rows = Array.isArray(payload?.ohlcv) ? payload.ohlcv : []
       const reserve = Number(payload?.reserve_in_usd ?? 0)
-      const volumes = rows.map((r) => Number(r[5] ?? 0)).filter(Number.isFinite)
-      const latestVol = volumes[volumes.length - 1] || 1
-      const scale = reserve > 0 ? reserve / latestVol : 1
-      const series = rows.map((r) => Number(((Number(r[5] ?? 0) || latestVol) * scale).toFixed(2)))
+      const series = rows.map((r) => Number(r[5] ?? 0)).filter(Number.isFinite)
       return {
         series,
         xLabels: rows.map((r) => labelFromTs(Number(r[0]) * 1000)),
@@ -370,7 +451,10 @@ function toPairs(value) {
 }
 
 function labelFromTs(ts, hours = false) {
-  const d = new Date(Number(ts))
+  // Timestamps arrive as epoch numbers for most series and as ISO date strings
+  // for token-holder history. Handle both.
+  const numeric = Number(ts)
+  const d = new Date(Number.isFinite(numeric) ? numeric : String(ts))
   if (Number.isNaN(d.getTime())) return String(ts)
   if (hours) {
     return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
