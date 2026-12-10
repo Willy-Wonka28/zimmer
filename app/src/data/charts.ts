@@ -73,15 +73,15 @@ export const TOKENS: Record<
   BTC: { name: 'Bitcoin', price: 66850, vol: 0.02, seed: 7, color: 'blue', volume: 24e9 },
   ETH: { name: 'Ethereum', price: 3480, vol: 0.025, seed: 23, color: 'blue', volume: 12e9 },
   JUP: { name: 'Jupiter', price: 0.94, vol: 0.05, seed: 31, color: 'teal', volume: 140e6 },
-  BONK: { name: 'Bonk', price: 0.0000241, vol: 0.07, seed: 47, color: 'pink', volume: 310e6 },
+  USDC: { name: 'USD Coin', price: 1, vol: 0.001, seed: 47, color: 'pink', volume: 310e6 },
   WIF: { name: 'dogwifhat', price: 2.41, vol: 0.065, seed: 59, color: 'teal', volume: 420e6 },
   JTO: { name: 'Jito', price: 2.87, vol: 0.05, seed: 73, color: 'pink', volume: 60e6 },
 }
 
 export const HERO_CHART: ChartSpec = {
   id: 'hero',
-  title: 'SOL vs JUP · 30 days',
-  source: 'CoinGecko · % change',
+  title: 'SOL vs JUP — 30 days',
+  source: 'CoinGecko — % change',
   sourceKind: 'coingecko',
   kind: 'line',
   unit: 'pct',
@@ -94,11 +94,11 @@ export const HERO_CHART: ChartSpec = {
 
 export const EMBED_CHART: ChartSpec = {
   id: 'embed',
-  title: 'BONK / SOL pool volume · 7 days',
-  source: 'GeckoTerminal · Raydium pool',
+  title: 'SOL / USDC pool volume — 7 days',
+  source: 'GeckoTerminal — Raydium pool',
   sourceKind: 'geckoterminal',
   kind: 'bar',
   unit: 'usdCompact',
   xLabels: ['Jun 8', 'Jun 9', 'Jun 10', 'Jun 11', 'Jun 12', 'Jun 13', 'Jun 14'],
-  series: [{ label: 'Volume', color: 'pink', values: [18.2e6, 22.4e6, 15.9e6, 31.7e6, 27.3e6, 38.1e6, 29.6e6] }],
+  series: [{ label: 'Volume', color: 'teal', values: [18.2e6, 22.4e6, 15.9e6, 31.7e6, 27.3e6, 38.1e6, 29.6e6] }],
 }
