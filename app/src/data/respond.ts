@@ -21,12 +21,12 @@ export const SEED_THREAD: Message[] = [
     )}. Their prices sit on very different scales, so I plotted both as % change.`,
     chart: HERO_CHART,
   },
-  { id: 3, role: 'user', text: 'Now show BONK/SOL pool volume this week as bars' },
+  { id: 3, role: 'user', text: 'Now show SOL/USDC pool volume this week as bars' },
   {
     id: 4,
     role: 'assistant',
     phase: 'done',
-    text: 'Here’s daily volume for the BONK/SOL Raydium pool from GeckoTerminal. Thursday was the busiest day at $38.1M; the week totals about $183M.',
+    text: "Here's daily volume for the SOL/USDC Raydium pool from GeckoTerminal. Thursday was the busiest day at $38.1M; the week totals about $183M.",
     chart: EMBED_CHART,
   },
 ]
@@ -54,7 +54,7 @@ export function respond(prompt: string): { text: string; status: string; chart?:
   const points = days === 1 ? 24 : Math.min(days, 45)
   const labels = days === 1 ? hourLabels(24) : dayLabels(points)
   const windowText = days === 1 ? '24 hours' : `${days} days`
-  const onChain = wantsVolume || found.some((t) => ['BONK', 'WIF', 'JTO', 'JUP'].includes(t))
+  const onChain = wantsVolume || found.some((t) => ['WIF', 'JTO', 'JUP', 'USDC'].includes(t))
   const status = onChain ? 'Reading Solana pools on GeckoTerminal…' : 'Fetching prices from CoinGecko…'
 
   if (wantsBar) {
@@ -68,8 +68,8 @@ export function respond(prompt: string): { text: string; status: string; chart?:
       text: `${t} ${wantsVolume ? 'volume' : 'activity'} over the last ${windowText}: about ${compact(total)} in total, peaking at ${compact(peak)}. Source is ${onChain ? 'GeckoTerminal, summed across the top Solana pools' : 'CoinGecko'}.`,
       chart: {
         id: `${t.toLowerCase()}-vol-${days}`,
-        title: `${t} volume · ${windowText}`,
-        source: onChain ? 'GeckoTerminal · top Solana pools' : 'CoinGecko · USD',
+        title: `${t} volume — ${windowText}`,
+        source: onChain ? 'GeckoTerminal — top Solana pools' : 'CoinGecko — USD',
         sourceKind: onChain ? 'geckoterminal' : 'coingecko',
         kind: 'bar',
         unit: 'usdCompact',
@@ -94,8 +94,8 @@ export function respond(prompt: string): { text: string; status: string; chart?:
         .join(', ')}. Plotted as % change so the scales compare.`,
       chart: {
         id: `${found.join('-').toLowerCase()}-${days}`,
-        title: `${found.join(' vs ')} · ${windowText}`,
-        source: 'CoinGecko · % change',
+        title: `${found.join(' vs ')} — ${windowText}`,
+        source: 'CoinGecko — % change',
         sourceKind: 'coingecko',
         kind: 'line',
         unit: 'pct',
@@ -114,8 +114,8 @@ export function respond(prompt: string): { text: string; status: string; chart?:
     text: `${info.name} (${t}) is ${signed(change)} over the last ${windowText}, now around ${price(last(values))}. High of the window was ${price(Math.max(...values))}.`,
     chart: {
       id: `${t.toLowerCase()}-${days}`,
-      title: `${t} · ${windowText}`,
-      source: 'CoinGecko · USD',
+      title: `${t} — ${windowText}`,
+      source: 'CoinGecko — USD',
       sourceKind: 'coingecko',
       kind: 'area',
       unit: 'usd',
