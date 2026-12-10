@@ -138,6 +138,7 @@ export function createPipeline(deps) {
         const raw = await deps.mcpClient.call(tool, params)
         data = normalizeData(raw, chartType, params)
       } catch (err) {
+        console.error('[zimmer] chart data fetch failed:', err?.message ?? err)
         if (!explicitCall) {
           return {
             ok: true,

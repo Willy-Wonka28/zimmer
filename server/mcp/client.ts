@@ -13,14 +13,69 @@
 export function createCoinGeckoMcpClient({ url, apiKey, model = 'mcp', fetchImpl = fetch }) {
   let nextId = 1
   let discovered = null
+  let initialized = false
+  let sessionId = null
+  let initPromise = null
+
+  const baseHeaders = {
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    ...(apiKey ? { 'x-cg-pro-api-key': apiKey } : {}),
+  }
+
+  /**
+   * Streamable HTTP requires an `initialize` handshake; the server then pins the
+   * conversation to the `Mcp-Session-Id` it returns. Without this every call is
+   * rejected with 400 "Mcp-Session-Id header is required".
+   */
+  async function ensureSession() {
+    if (initialized) return
+    if (!initPromise) {
+      initPromise = (async () => {
+        const res = await fetchImpl(url, {
+          method: 'POST',
+          headers: baseHeaders,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: nextId++,
+            method: 'initialize',
+            params: {
+              protocolVersion: '2024-11-05',
+              capabilities: {},
+              clientInfo: { name: 'zimmer', version: '0.1.0' },
+            },
+          }),
+        })
+        if (!res.ok) throw new Error(`CoinGecko MCP HTTP ${res.status}`)
+        sessionId = res.headers?.get?.('mcp-session-id') ?? null
+        await res.text()
+        initialized = true
+        // Best-effort completion notification; some servers return 202 with no body.
+        if (sessionId) {
+          try {
+            await fetchImpl(url, {
+              method: 'POST',
+              headers: { ...baseHeaders, 'mcp-session-id': sessionId },
+              body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+            })
+          } catch {
+            /* the session is still usable */
+          }
+        }
+      })().finally(() => {
+        initPromise = null
+      })
+    }
+    await initPromise
+  }
 
   async function rpc(method, params) {
+    await ensureSession()
     const res = await fetchImpl(url, {
       method: 'POST',
       headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        ...(apiKey ? { 'x-cg-pro-api-key': apiKey } : {}),
+        ...baseHeaders,
+        ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
     })
@@ -180,7 +235,7 @@ export function codeForTool(tool, params) {
 }
 
 function normalizeExecute(tool, result, params) {
-  const payload = parseContent(result)
+  const payload = unwrapExecute(parseContent(result))
   switch (tool) {
     case 'get_coin_market_chart': {
       const metric =
@@ -278,9 +333,19 @@ function normalizeExecute(tool, result, params) {
 }
 
 function normalizeLegacy(tool, result, params) {
-  const payload = parseContent(result)
+  const payload = unwrapExecute(parseContent(result))
   if (payload?.series || payload?.prices) return payload
   return normalizeExecute(tool, result, params)
+}
+
+/**
+ * The hosted `execute` tool now wraps whatever `run()` returns under `result`.
+ * Unwrap that envelope so the normalizers keep reading flat payloads.
+ */
+function unwrapExecute(payload) {
+  return payload && typeof payload === 'object' && payload.result && typeof payload.result === 'object'
+    ? payload.result
+    : payload
 }
 
 function parseContent(result) {
