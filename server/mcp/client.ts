@@ -470,7 +470,6 @@ function displayCoin(id) {
     .replace('dogwifcoin', 'WIF')
     .replace('shiba-inu', 'SHIB')
     .replace('dogecoin', 'DOGE')
-    .replace('bonk', 'BONK')
     .replace('solana', 'SOL')
     .toUpperCase()
 }
@@ -523,13 +522,13 @@ export function createDemoMcpClient() {
           'dogecoin',
           'shiba-inu',
           'pepe',
-          'bonk',
           'dogwifcoin',
           'floki',
           'popcat',
           'brett',
           'cat-in-a-dogs-world',
           'official-trump',
+          'jupiter-exchange-solana',
         ]
         const limit = Math.min(Math.max(Number(params.limit ?? 10), 2), 10)
         const coins = Array.isArray(params.coins)
@@ -546,7 +545,7 @@ export function createDemoMcpClient() {
       if (tool === 'get_trending_pools') {
         const n = 12
         const bubbles = Array.from({ length: n }, (_, i) => ({
-          label: ['SOL', 'BONK', 'WIF', 'JUP', 'JTO', 'PYTH', 'RAY', 'ORCA', 'MNDE', 'SAMO', 'WEN', 'POPCAT'][i],
+          label: ['SOL', 'WIF', 'JUP', 'JTO', 'PYTH', 'RAY', 'ORCA', 'MNDE', 'SAMO', 'WEN', 'POPCAT', 'DRIFT'][i],
           x: ((hash(`${seed}:${i}`) % 4000) - 1600) / 100,
           y: 1e5 + (hash(`${seed}:y${i}`) % 500) * 1e5,
           r: 1e7 + (hash(`${seed}:r${i}`) % 800) * 1e7,

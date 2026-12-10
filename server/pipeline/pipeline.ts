@@ -595,7 +595,6 @@ const COIN_ALIASES: Array<{ id: string; rx: RegExp }> = [
   { id: 'bitcoin', rx: /\bbitcoin\b|\bbtc\b/ },
   { id: 'ethereum', rx: /\bethereum\b|\beth\b/ },
   { id: 'solana', rx: /\bsolana\b|\bsol\b/ },
-  { id: 'bonk', rx: /\bbonk\b/ },
   { id: 'jupiter-exchange-solana', rx: /\bjupiter\b|\bjup\b/ },
   { id: 'dogwifcoin', rx: /\bdogwif\w*\b|\bwif\b/ },
   { id: 'dogecoin', rx: /\bdogecoin\b|\bdoge\b/ },
@@ -605,9 +604,8 @@ const COIN_ALIASES: Array<{ id: string; rx: RegExp }> = [
   { id: 'floki', rx: /\bfloki\b/ },
 ]
 
-/** Solana mint for each coin that actually has one; BONK is the fallback. */
+/** Solana mint for each coin that actually has one. */
 const SOLANA_TOKEN_ADDRESS: Record<string, string> = {
-  bonk: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
   solana: 'So11111111111111111111111111111111111111112',
   dogwifcoin: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
   'jupiter-exchange-solana': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
@@ -640,12 +638,12 @@ function paramsForPrompt(prompt, chartType) {
     ? 'bitcoin'
     : /ethereum|eth/.test(p)
       ? 'ethereum'
-      : /bonk/.test(p)
-        ? 'bonk'
-        : /jup|jupiter/.test(p)
-          ? 'jupiter-exchange-solana'
-          : /wif|dogwif/.test(p)
-            ? 'dogwifcoin'
+      : /jup|jupiter/.test(p)
+        ? 'jupiter-exchange-solana'
+        : /wif|dogwif/.test(p)
+          ? 'dogwifcoin'
+          : /popcat/.test(p)
+            ? 'popcat'
             : 'solana'
   if (chartType === 'candlestick') {
     if (!/pool/.test(p) && /bitcoin|btc|ethereum|eth|coin/.test(p)) {
@@ -654,7 +652,7 @@ function paramsForPrompt(prompt, chartType) {
     return { poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', network: 'solana', timeframe: '1h', limit: 48 }
   }
   if (chartType === 'bubble') {
-    return { coins: ['solana', 'bonk', 'dogwifcoin', 'jupiter-exchange-solana'], window: '7d' }
+    return { coins: ['solana', 'dogwifcoin', 'jupiter-exchange-solana', 'popcat'], window: '7d' }
   }
   if (chartType === 'bar_race') {
     const topN = requestedLimit(p)
@@ -668,13 +666,13 @@ function paramsForPrompt(prompt, chartType) {
     }
     // "ETH vs SOL" etc. must chart the coins the user named, not a fixed list.
     const named = extractCoinIds(p)
-    const coins = (named.length >= 2 ? named : ['bonk', 'dogwifcoin', 'jupiter-exchange-solana']).slice(0, 10)
+    const coins = (named.length >= 2 ? named : ['solana', 'dogwifcoin', 'jupiter-exchange-solana']).slice(0, 10)
     return { coins, days, metric: 'market_cap' }
   }
   if (/holder/.test(p)) {
-    // Resolve the coin the user named to its Solana mint; BONK is the default.
+    // Resolve the coin the user named to its Solana mint; SOL is the default.
     const named = extractCoinIds(p)[0]
-    const tokenAddress = SOLANA_TOKEN_ADDRESS[named] ?? SOLANA_TOKEN_ADDRESS.bonk
+    const tokenAddress = SOLANA_TOKEN_ADDRESS[named] ?? SOLANA_TOKEN_ADDRESS.solana
     return {
       metric: 'holder_history',
       days,

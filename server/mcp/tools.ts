@@ -11,7 +11,7 @@
 import { CHART_TYPES, chartParamsJsonSchema } from './chart-schema.ts'
 
 const COIN_IDS =
-  'Solana coin/network ids as accepted by CoinGecko (e.g. "solana", "bonk", "jupiter-exchange-solana").'
+  'Solana coin/network ids as accepted by CoinGecko (e.g. "solana", "jupiter-exchange-solana", "dogwifcoin").'
 
 /** Canonical tool definitions (JSON-Schema function-calling format). */
 export function zimmerToolDefinitions() {

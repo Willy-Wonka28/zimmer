@@ -21,7 +21,7 @@ Writers and newsletters can drop the iframe embed straight into any post and it 
 
 Sign in with a wallet, then paste any of these:
 
-1. **Line / Price / Pool volume / Holders**: `Solana market cap over the last 90 days`, `SOL/USDC pool volume`, or `BONK holder history last 30 days`
+1. **Line / Price / Pool volume / Holders**: `Solana market cap over the last 90 days`, `SOL/USDC pool volume`, or `JUP holder history last 30 days`
 2. **Candlestick (Coin or Pool OHLCV)**: `Show me SOL/USDC pool candles for the last two days` or `Bitcoin OHLCV candles 7 days`
 3. **Bubble clusters**: `Which Solana tokens are moving the most this week? Bubble chart please`
 

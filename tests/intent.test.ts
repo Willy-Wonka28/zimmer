@@ -1,11 +1,11 @@
-import { test } from 'node:test'
+﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { classifyIntent, heuristicClassifier } from '../server/pipeline/intent.ts'
 
 const ANSWERABLE = [
   'SOL price over the last 30 days',
-  'Compare BONK and WIF market cap this week as a bar race',
-  'Show me the BONK/SOL Raydium pool candles, 1h',
+  'Compare SOL and JUP market cap this week as a bar race',
+  'Show me the SOL/USDC Raydium pool candles, 1h',
   'Solana DEX volume over the last 90 days',
   'Bubble chart of Solana coins today',
   'What is the on-chain volume for the JUP/USDC pool?',
@@ -13,7 +13,7 @@ const ANSWERABLE = [
 
 const NOT_ANSWERABLE = [
   'Write me a poem about Solana',
-  'Should I buy BONK right now?',
+  'Should I buy SOL right now??',
   'Predict whether SOL will hit $500 next month',
   'Run a SELECT query against my database',
   'Send 2 SOL to this address',

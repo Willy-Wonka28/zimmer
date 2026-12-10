@@ -1,4 +1,4 @@
-import { after, before, test } from 'node:test'
+﻿import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../server/http.ts'
 import { zimmerToolDefinitions } from '../server/mcp/tools.ts'
@@ -68,7 +68,7 @@ test('GET export serves a typed GIF and MP4', async () => {
 })
 
 test('candlestick request uses GeckoTerminal attribution', async () => {
-  const { body } = await chat('Show BONK/SOL pool candles, 1h', 'http-wallet-3')
+  const { body } = await chat('Show SOL/USDC pool candles, 1h', 'http-wallet-3')
   assert.equal(body.kind, 'chart')
   assert.equal(body.chart.kind, 'candlestick')
   assert.equal(body.attribution.source, 'geckoterminal')
