@@ -16,9 +16,11 @@ const { GIFEncoder, applyPalette, quantize } = gifenc as {
   quantize: (rgba: Uint8Array, maxColors: number, options?: any) => number[][]
 }
 
-const GIF_WIDTH = 960
-const GIF_FPS = 15
-const GIF_FRAMES = 45
+// Sized for an embeddable card: crisp at 720px without spending >10s of CPU on
+// every first render (the /api/chat request has to answer inside proxy limits).
+const GIF_WIDTH = 640
+const GIF_FPS = 10
+const GIF_FRAMES = 20
 
 /** @param {any} chart full chart spec (falls back to `{ values }` for tests) */
 export function renderGif(chart: any = {}, attribution?: any, opts: { width?: number; frames?: number; fps?: number } = {}) {
