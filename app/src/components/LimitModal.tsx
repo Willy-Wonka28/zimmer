@@ -10,6 +10,10 @@ type Props = {
   onClose: () => void
   onVerified: (plan: 'pro' | 'flo') => void
   wallet: WalletState
+  /** Preselect a pack when the modal is opened from the pricing page. */
+  initialPlan?: 'pro' | 'flo' | null
+  /** Pricing reads as a checkout; the quota path explains the free limit. */
+  mode?: 'limit' | 'pricing'
 }
 
 type Choice = 'pro' | 'flo' | null
@@ -23,7 +27,14 @@ const FALLBACK_PLANS: PaymentPlan[] = [
  * Limit-hit modal. The own-key option is visible but disabled as coming soon.
  * The working paths are the two verified Solana chart packs.
  */
-export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
+export function LimitModal({
+  open,
+  onClose,
+  onVerified,
+  wallet,
+  initialPlan = null,
+  mode = 'limit',
+}: Props) {
   const [choice, setChoice] = useState<Choice>(null)
   const [info, setInfo] = useState<PaymentInfo | null>(null)
   const [signature, setSignature] = useState('')
@@ -33,11 +44,11 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
 
   useEffect(() => {
     if (!open) return
-    setChoice(null)
+    setChoice(initialPlan)
     setPayError(null)
     setSignature('')
     void paymentInfo().then(setInfo)
-  }, [open])
+  }, [open, initialPlan])
 
   if (!open) return null
 
@@ -96,10 +107,12 @@ export function LimitModal({ open, onClose, onVerified, wallet }: Props) {
             <LoopMark />
           </span>
           <h2 id="limit-title" className="mt-2 text-[20px] font-semibold tracking-[-0.01em] sm:text-[21px]">
-            Keep charting with Solana
+            {mode === 'pricing' ? 'Buy a chart pack' : 'Keep charting with Solana'}
           </h2>
           <p className="mx-auto mt-2 max-w-[370px] text-[13.5px] leading-relaxed text-muted">
-            You've used all 10 free charts. Pick a pack: Pro adds 30 charts, Flo is unlimited.
+            {mode === 'pricing'
+              ? 'Pro adds 30 charts, Flo is unlimited. Pay in SOL and unlock as soon as the transaction verifies.'
+              : "You've used all 10 free charts. Pick a pack: Pro adds 30 charts, Flo is unlimited."}
           </p>
         </div>
 

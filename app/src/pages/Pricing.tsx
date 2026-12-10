@@ -1,17 +1,22 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { ArrowRight, Check, Wallet } from 'iconoir-react'
 
 import { SiteNav } from '../components/SiteNav'
 import { SiteFooter } from '../components/SiteFooter'
+import { LimitModal } from '../components/LimitModal'
+import type { WalletState } from '../wallet'
 
 type Props = {
   onGetStarted?: () => void
-  onConnectWallet?: () => void
   onHome?: () => void
+  onPurchased?: () => void
+  wallet: WalletState
   walletError?: string | null
 }
 
-export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletError }: Props) {
+export default function Pricing({ onGetStarted, onHome, onPurchased, wallet, walletError }: Props) {
+  const [buy, setBuy] = useState<'pro' | 'flo' | null>(null)
+
   return (
     <div className="min-h-full bg-bg text-ink">
       <SiteNav current="pricing" onHome={onHome} onPricing={() => {}} onGetStarted={onGetStarted} />
@@ -61,9 +66,9 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletE
             </div>
           </div>
           <div className="mt-6 flex flex-col">
-            <button onClick={onConnectWallet} className="btn btn-primary h-12 w-full text-[15px]">
+            <button onClick={() => setBuy('pro')} className="btn btn-primary h-12 w-full text-[15px]">
               <Wallet className="h-[18px] w-[18px]" />
-              Sign In
+              Buy Pro
             </button>
             <ul className="mt-7 border-t border-line">
               {PRO.map((f) => (
@@ -84,9 +89,9 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletE
             </div>
           </div>
           <div className="mt-6 flex flex-col">
-            <button onClick={onConnectWallet} className="btn btn-secondary h-12 w-full text-[15px]">
+            <button onClick={() => setBuy('flo')} className="btn btn-secondary h-12 w-full text-[15px]">
               <Wallet className="h-[18px] w-[18px]" />
-              Sign In
+              Buy Flo
             </button>
             <ul className="mt-7 border-t border-line">
               {FLO.map((f) => (
@@ -96,6 +101,18 @@ export default function Pricing({ onGetStarted, onConnectWallet, onHome, walletE
           </div>
         </article>
       </section>
+
+      <LimitModal
+        open={buy !== null}
+        initialPlan={buy}
+        mode="pricing"
+        wallet={wallet}
+        onClose={() => setBuy(null)}
+        onVerified={() => {
+          setBuy(null)
+          onPurchased?.()
+        }}
+      />
 
       <SiteFooter />
     </div>
