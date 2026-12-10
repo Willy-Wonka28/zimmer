@@ -140,7 +140,7 @@ svg {
 }
 }
 
-/* Frosted-glass wordmark: a flat #cddee1 face over a soft depth layer. */
+/* Frosted-glass wordmark: flat frosted #42EAEA, no shadows. */
 @layer components {
 .glass-word {
   position: relative;
@@ -150,22 +150,9 @@ svg {
   letter-spacing: -0.02em;
   isolation: isolate;
 }
-.glass-word .glass-depth {
-  color: transparent;
-  text-shadow:
-    0 1px 0 rgba(186, 195, 214, 0.9),
-    0 2px 0 rgba(186, 195, 214, 0.8),
-    0 3px 0 rgba(186, 195, 214, 0.7),
-    0 5px 0 rgba(186, 195, 214, 0.55),
-    0 10px 16px rgba(40, 52, 90, 0.12);
-  transform: translateY(1px);
-}
 .glass-word .glass-face {
-  position: absolute;
-  inset: 0;
-  color: #cddee1;
-  -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.85));
+  color: rgba(66, 234, 234, 0.72);
+  -webkit-text-stroke: 0.5px rgba(255, 255, 255, 0.7);
 }
 
 /* Hero: a light-green highlighter sweeps across "live" once and stays. */

@@ -17,10 +17,12 @@ import { createRequire } from 'node:module'
 import { renderChartSvg } from './chart-svg.ts'
 import { composeOverlay, composeReveal, rasterizeSvg } from './raster.ts'
 
-const W = 1920
-const H = 1080
-const FPS = 30
-const FRAMES = 90
+// 720p/24fps is plenty for a chart clip and keeps inline generation fast enough
+// for the chat request (Railway's edge returns 502 when a request stalls).
+const W = 1280
+const H = 720
+const FPS = 24
+const FRAMES = 48
 const REVEAL = 0.8
 
 const require = createRequire(import.meta.url)
@@ -67,8 +69,8 @@ export async function renderMp4(
     '-framerate', String(fps),
     '-i', 'pipe:0',
     '-c:v', 'libx264',
-    '-preset', 'medium',
-    '-crf', '19',
+    '-preset', 'veryfast',
+    '-crf', '23',
     '-profile:v', 'high',
     '-pix_fmt', 'yuv420p',
     '-movflags', '+faststart',
