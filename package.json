@@ -2,6 +2,7 @@
   "name": "zimmer",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Zimmer — chat-driven, animated, embeddable crypto charts backed by CoinGecko MCP and GeckoTerminal.",
   "scripts": {

@@ -40,3 +40,7 @@ clearly labelled demo data.
   iframe embed (`/e/:id` + `/api/charts/:id/spec`), and the required attribution. Exports and embeds are
   rendered from the same chart spec as the site via SVG → resvg → ffmpeg.
 
+## License
+
+MIT — see [LICENSE](LICENSE). You can use, modify, and redistribute Zimmer, including commercially, as long as the copyright and license notice stay with the code.
+
