@@ -109,7 +109,7 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
             </div>
             <pre className="no-scrollbar overflow-x-auto px-4 py-4 font-mono text-[12.5px] leading-relaxed text-ink">
 {`<iframe
-  src="https://zimmer.chat/e/bonk-sol-volume"
+  src="https://zimmer.chat/e/sol-usdc-volume"
   width="640" height="360"
   frameborder="0" loading="lazy">
 </iframe>`}
@@ -128,7 +128,7 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
           onClick={() => onGetStarted?.()}
           className="mx-auto mt-9 flex w-full max-w-xl items-center gap-3 rounded-xl border border-line-strong bg-surface py-2 pl-5 pr-2 text-left shadow-[0_1px_2px_rgba(15,20,40,0.06),0_12px_30px_-16px_rgba(20,30,70,0.25)] transition-[border-color] duration-200 ease-in-out hover:border-blue"
         >
-          <span className="min-w-0 flex-1 truncate text-[15px] text-faint">BONK vs WIF volume, last 7 days…</span>
+          <span className="min-w-0 flex-1 truncate text-[15px] text-faint">SOL/USDC pool volume, last 7 days…</span>
           <span className="btn btn-primary h-10 px-4 text-[14px]">Get Started</span>
         </button>
       </section>
@@ -177,11 +177,11 @@ const STEPS = [
   {
     title: 'Watch it draw',
     body: 'Zimmer fetches the series, picks a chart type that fits, and animates it into the thread.',
-    example: '→ line chart · 2 series · 30 points',
+    example: '→ line chart • 2 series • 30 points',
   },
   {
     title: 'Refine or embed',
-    body: 'Reply to change it — “make it a bar chart”, “add BONK” — or copy the embed when it’s right.',
-    example: 'make it a bar chart and add BONK',
+    body: "Reply to change it — \"make it a bar chart\", \"add JUP\" — or copy the embed when it's right.",
+    example: 'make it a bar chart and add JUP',
   },
 ]

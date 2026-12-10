@@ -5,8 +5,6 @@ import { Check, Code, Copy, Download, Refresh } from 'iconoir-react'
 import { LiveChart } from './LiveChart'
 import type { ChartSpec } from '../data/charts'
 
-const TIMEFRAMES = ['7d', '30d', '90d'] as const
-
 type ChartCardProps = {
   chart: ChartSpec
   /** Landing product shots are screenshots: the controls should not respond. */
@@ -21,7 +19,6 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
   const [embedOpen, setEmbedOpen] = useState(false)
   const [embedReady, setEmbedReady] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>('30d')
   const [busy, setBusy] = useState<'gif' | 'mp4' | null>(null)
 
   // Server returns the canonical snippet (PUBLIC_BASE_URL in prod). The local
@@ -109,21 +106,6 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
           compact ? 'px-2.5 py-1.5 sm:px-3' : 'px-3 py-2.5 sm:px-4'
         } ${interactive ? '' : 'pointer-events-none select-none'}`}
       >
-        {interactive && (
-          <div className="flex items-center gap-1">
-            {TIMEFRAMES.map((tf) => (
-              <button
-                key={tf}
-                onClick={() => setTimeframe(tf)}
-                aria-label={`Show ${tf}`}
-                className={`btn h-8 px-2.5 text-[12.5px] ${tf === timeframe ? 'btn-primary' : 'btn-secondary'}`}
-              >
-                {tf}
-              </button>
-            ))}
-          </div>
-        )}
-
         <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           <button
             className={`btn btn-secondary ${compact ? 'h-7 px-2 text-[11.5px]' : 'h-8 px-3 text-[12.5px]'}`}
