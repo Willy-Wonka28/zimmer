@@ -13,8 +13,22 @@ test('new writer metrics and coin OHLCV pass schema validation', () => {
 
 test('codeForTool maps coin OHLC, pool info, and holder history to CoinGecko SDK', () => {
   assert.match(codeForTool('get_coin_ohlc', { coinId: 'bitcoin', limit: 48 }), /client\.coins\.ohlc\.get/)
+  assert.match(
+    codeForTool('get_coin_ohlc', { coinId: 'bitcoin', limit: 48 }),
+    /vs_currency: 'usd'[\s\S]*days: "14"/,
+  )
   assert.match(codeForTool('get_pool_info', { network: 'solana', poolAddress: 'p1', days: 30 }), /pools\.getAddress/)
   assert.match(codeForTool('get_token_holders_chart', { network: 'eth', tokenAddress: '0x1', days: 30 }), /tokens\.holdersChart\.get/)
+  // The generated SDK has no `timeframe` field and returns `token_holders_list`.
+  const holders = codeForTool('get_token_holders_chart', { network: 'eth', tokenAddress: '0x1', days: 30 })
+  assert.match(holders, /days: "30"/)
+  assert.doesNotMatch(holders, /timeframe/)
+  assert.match(holders, /token_holders_list/)
+  // OHLCV uses the SDK's object form, not the docs' positional form.
+  assert.match(
+    codeForTool('get_pool_ohlcv', { network: 'solana', poolAddress: 'p1', timeframe: '4h', limit: 48 }),
+    /getTimeframe\("hour", \{[\s\S]*aggregate: "4"/,
+  )
 })
 
 test('live embed refreshes spec after TTL and renders 180s meta-refresh SVG without scripts', async () => {

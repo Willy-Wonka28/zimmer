@@ -459,7 +459,8 @@ function buildChart({ chartType, params, data, source, title, insight }) {
         ? 'usd'
         : chartType === 'bar_race' || chartType === 'bubble'
           ? 'usdCompact'
-          : chartType === 'line' && (params.metric === 'solana_dex_volume' || params.metric === 'pool_liquidity')
+          : chartType === 'line' &&
+              ['solana_dex_volume', 'coin_volume', 'pool_liquidity'].includes(params.metric)
             ? 'usdCompact'
             : chartType === 'candlestick'
               ? 'usd'
@@ -505,8 +506,12 @@ function seriesLabel(chartType, params) {
       return 'Market cap'
     default:
       if (params.metric === 'holder_history') return 'Holders'
-      if (params.metric === 'pool_liquidity') return 'Liquidity (USD)'
+      // CoinGecko publishes no historical reserve series for pools, so this
+      // plots real USD volume and names it accurately.
+      if (params.metric === 'pool_liquidity') return 'Pool volume (USD)'
       if (params.metric === 'coin_price') return `${String(params.coinId ?? 'SOL').toUpperCase()} price`
+      if (params.metric === 'coin_market_cap') return `${String(params.coinId ?? 'SOL').toUpperCase()} market cap`
+      if (params.metric === 'coin_volume') return `${String(params.coinId ?? 'SOL').toUpperCase()} volume`
       return params.metric === 'solana_dex_volume' ? 'DEX volume' : 'Market cap'
   }
 }
@@ -542,8 +547,13 @@ function defaultTitle(chartType, params) {
       return 'Solana movers · 24h'
     default:
       if (params.metric === 'holder_history') return `Token holder history · ${params.days}d`
-      if (params.metric === 'pool_liquidity') return `Pool liquidity · ${params.days}d`
+      if (params.metric === 'pool_liquidity') return `Pool volume · ${params.days}d`
       if (params.metric === 'coin_price') return `${String(params.coinId ?? 'SOL').toUpperCase()} price · ${params.days}d`
+      if (params.metric === 'coin_market_cap' || params.metric === 'coin_volume') {
+        const coin = String(params.coinId ?? 'SOL').toUpperCase()
+        const what = params.metric === 'coin_volume' ? 'volume' : 'market cap'
+        return `${coin} ${what} · ${params.days}d`
+      }
       return `Solana ${params.metric === 'solana_dex_volume' ? 'DEX volume' : 'market cap'} · ${params.days}d`
   }
 }
@@ -569,10 +579,51 @@ function chartTypeForPrompt(prompt) {
   if (/holder|liquidity|reserve/.test(p)) return 'line'
   if (/pool/.test(p)) return 'candlestick'
   if (/bubble|movers/.test(p)) return 'bubble'
-  if (/race|compare/.test(p)) return 'bar_race'
+  if (/race|bar chart|compare|\bvs\b/.test(p)) return 'bar_race'
   if (/price/.test(p)) return 'line'
-  if (/market cap|marketcap/.test(p) && !/solana market/.test(p)) return 'bar_race'
+  if (/market cap|marketcap/.test(p)) {
+    // A single coin's market cap is a line; a ranking or comparison is a race.
+    if (/solana market/.test(p)) return 'line'
+    if (/top\s+\d+/.test(p) || extractCoinIds(p).length >= 2) return 'bar_race'
+    return 'line'
+  }
   return 'line'
+}
+
+/** Coin ids named in a prompt, in the order they appear. */
+const COIN_ALIASES: Array<{ id: string; rx: RegExp }> = [
+  { id: 'bitcoin', rx: /\bbitcoin\b|\bbtc\b/ },
+  { id: 'ethereum', rx: /\bethereum\b|\beth\b/ },
+  { id: 'solana', rx: /\bsolana\b|\bsol\b/ },
+  { id: 'bonk', rx: /\bbonk\b/ },
+  { id: 'jupiter-exchange-solana', rx: /\bjupiter\b|\bjup\b/ },
+  { id: 'dogwifcoin', rx: /\bdogwif\w*\b|\bwif\b/ },
+  { id: 'dogecoin', rx: /\bdogecoin\b|\bdoge\b/ },
+  { id: 'shiba-inu', rx: /\bshiba\b|\bshib\b/ },
+  { id: 'pepe', rx: /\bpepe\b/ },
+  { id: 'popcat', rx: /\bpopcat\b/ },
+  { id: 'floki', rx: /\bfloki\b/ },
+]
+
+/** Solana mint for each coin that actually has one; BONK is the fallback. */
+const SOLANA_TOKEN_ADDRESS: Record<string, string> = {
+  bonk: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+  solana: 'So11111111111111111111111111111111111111112',
+  dogwifcoin: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
+  'jupiter-exchange-solana': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+  popcat: '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr',
+}
+
+function extractCoinIds(prompt: string): string[] {
+  const p = String(prompt ?? '').toLowerCase()
+  const hits: Array<{ index: number; id: string }> = []
+  for (const { id, rx } of COIN_ALIASES) {
+    const match = p.match(rx)
+    if (match?.index !== undefined && !hits.some((h) => h.id === id)) {
+      hits.push({ index: match.index, id })
+    }
+  }
+  return hits.sort((a, b) => a.index - b.index).map((h) => h.id)
 }
 
 function requestedLimit(prompt: string): number | null {
@@ -615,14 +666,20 @@ function paramsForPrompt(prompt, chartType) {
         metric: 'market_cap',
       }
     }
-    return { coins: ['bonk', 'dogwifcoin', 'jupiter-exchange-solana'], days, metric: 'market_cap' }
+    // "ETH vs SOL" etc. must chart the coins the user named, not a fixed list.
+    const named = extractCoinIds(p)
+    const coins = (named.length >= 2 ? named : ['bonk', 'dogwifcoin', 'jupiter-exchange-solana']).slice(0, 10)
+    return { coins, days, metric: 'market_cap' }
   }
   if (/holder/.test(p)) {
+    // Resolve the coin the user named to its Solana mint; BONK is the default.
+    const named = extractCoinIds(p)[0]
+    const tokenAddress = SOLANA_TOKEN_ADDRESS[named] ?? SOLANA_TOKEN_ADDRESS.bonk
     return {
       metric: 'holder_history',
       days,
       network: 'solana',
-      tokenAddress: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+      tokenAddress,
     }
   }
   if (/liquidity|reserve/.test(p)) {
@@ -636,5 +693,14 @@ function paramsForPrompt(prompt, chartType) {
   if (/price/.test(p)) {
     return { metric: 'coin_price', coinId, days }
   }
-  return { metric: /dex|volume/.test(p) ? 'solana_dex_volume' : 'solana_market_cap', days }
+  const named = extractCoinIds(p)[0]
+  const isSolana = !named || named === 'solana'
+  const metric = /dex|volume/.test(p)
+    ? isSolana
+      ? 'solana_dex_volume'
+      : 'coin_volume'
+    : isSolana
+      ? 'solana_market_cap'
+      : 'coin_market_cap'
+  return { metric, days, ...(named ? { coinId: named } : {}) }
 }

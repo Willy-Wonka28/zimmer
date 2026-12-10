@@ -79,7 +79,15 @@ export const CHART_PARAM_SCHEMAS = {
     fields: {
       metric: {
         type: 'string',
-        enum: ['solana_market_cap', 'solana_dex_volume', 'coin_price', 'pool_liquidity', 'holder_history'],
+        enum: [
+          'solana_market_cap',
+          'solana_dex_volume',
+          'coin_market_cap',
+          'coin_volume',
+          'coin_price',
+          'pool_liquidity',
+          'holder_history',
+        ],
         required: true,
       },
       days: { type: 'integer', min: 7, max: 365, required: true },
@@ -90,7 +98,15 @@ export const CHART_PARAM_SCHEMAS = {
     },
     validate(p) {
       const errors = []
-      const allowed = ['solana_market_cap', 'solana_dex_volume', 'coin_price', 'pool_liquidity', 'holder_history']
+      const allowed = [
+        'solana_market_cap',
+        'solana_dex_volume',
+        'coin_market_cap',
+        'coin_volume',
+        'coin_price',
+        'pool_liquidity',
+        'holder_history',
+      ]
       if (!allowed.includes(p.metric)) {
         errors.push(`metric must be one of ${allowed.join(', ')}`)
       }
@@ -164,7 +180,17 @@ export function chartParamsJsonSchema() {
       days: { type: 'integer', minimum: 7, maximum: 365 },
       metric: {
         type: 'string',
-        enum: ['market_cap', 'volume', 'solana_market_cap', 'solana_dex_volume', 'coin_price', 'pool_liquidity', 'holder_history'],
+        enum: [
+          'market_cap',
+          'volume',
+          'solana_market_cap',
+          'solana_dex_volume',
+          'coin_market_cap',
+          'coin_volume',
+          'coin_price',
+          'pool_liquidity',
+          'holder_history',
+        ],
       },
       window: { type: 'string', enum: ['7d'] },
       coinId: { type: 'string' },
