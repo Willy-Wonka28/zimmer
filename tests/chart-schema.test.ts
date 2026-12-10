@@ -1,25 +1,25 @@
-import { test } from 'node:test'
+﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { CHART_TYPES, CHART_PARAM_SCHEMAS, validateChartRequest } from '../server/mcp/chart-schema.ts'
 
 const VALID = {
-  bar_race: { coins: ['bonk', 'dogwifcoin', 'jupiter-exchange-solana'], days: 90, metric: 'market_cap' },
-  bubble: { coins: ['solana', 'bonk'], window: '7d', metric: 'market_cap' },
+  bar_race: { coins: ['wif', 'jupiter-exchange-solana', 'jupiter-exchange-solana'], days: 90, metric: 'market_cap' },
+  bubble: { coins: ['solana', 'wif'], window: '7d', metric: 'market_cap' },
   line: { metric: 'solana_market_cap', days: 30 },
   candlestick: { poolAddress: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', timeframe: '1h', limit: 100 },
 }
 
 const MALFORMED = {
   bar_race: [
-    { coins: ['bonk'], days: 90, metric: 'market_cap' },
-    { coins: ['bonk', 'wif'], days: 1, metric: 'market_cap' },
-    { coins: ['bonk', 'wif'], days: 90, metric: 'price' },
-    { coins: ['bonk', ''], days: 90, metric: 'market_cap' },
+    { coins: ['wif'], days: 90, metric: 'market_cap' },
+    { coins: ['wif', 'wif'], days: 1, metric: 'market_cap' },
+    { coins: ['wif', 'wif'], days: 90, metric: 'price' },
+    { coins: ['wif', ''], days: 90, metric: 'market_cap' },
   ],
   bubble: [
     { coins: ['solana'], window: '7d' },
-    { coins: ['solana', 'bonk'], window: '30d' },
-    { coins: ['solana', 'bonk'], window: '7d', metric: 'price' },
+    { coins: ['solana', 'wif'], window: '30d' },
+    { coins: ['solana', 'wif'], window: '7d', metric: 'price' },
   ],
   line: [
     { metric: 'tvl', days: 30 },

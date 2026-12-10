@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createPipeline } from '../server/pipeline/pipeline.ts'
 import { createAccountStore } from '../server/pipeline/quota.ts'
@@ -49,7 +49,7 @@ test('candlestick uses GeckoTerminal tool and attribution', async () => {
   const { d, calls } = deps()
   const pipeline = createPipeline(d)
   const r = await pipeline.run({
-    prompt: 'BONK/SOL pool candles 1h',
+    prompt: 'SOL/USDC pool candles 1h',
     wallet: 'w2',
     chartType: 'candlestick',
     params: { poolAddress: 'pool1', timeframe: '1h', limit: 48 },
@@ -94,7 +94,7 @@ test('invalid params never reach the data layer', async () => {
     prompt: 'SOL price',
     wallet: 'w4',
     chartType: 'bar_race',
-    params: { coins: ['bonk'], days: 90, metric: 'market_cap' },
+    params: { coins: ['solana'], days: 90, metric: 'market_cap' },
   })
   assert.equal(r.ok, false)
   assert.equal(r.kind, 'invalid')

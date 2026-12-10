@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Intent gate: is this prompt answerable with an available CoinGecko MCP tool?
  *
  * The LLM only *chooses*; it never constructs a data query. Its output is
@@ -11,7 +11,7 @@ const ANSWERABLE = [
   /\b(price|market\s*cap|marketcap|volume|ohlc|ohlcv|candle|tvl|dominance|liquidity|reserve|holder|holders)\b/i,
   /\b(chart|graph|plot|compare|trend|history|historical)\b/i,
   /\b(bar\s*race|bubble|line|candlestick|pool|pools|on-?chain)\b/i,
-  /\b(sol|solana|btc|bitcoin|eth|ethereum|bonk|wif|jup|jto|usdc|raydium|meteora|jupiter)\b/i,
+  /\b(sol|solana|btc|bitcoin|eth|ethereum|wif|jup|jto|usdc|raydium|meteora|jupiter|popcat)\b/i,
 ]
 
 const UNANSWERABLE = [
@@ -42,7 +42,7 @@ export function heuristicClassifier(prompt) {
 
 const SUGGESTIONS = [
   'Try a Solana token price or market-cap chart, e.g. "SOL market cap, last 90 days".',
-  'Zimmer can chart GeckoTerminal pool OHLCV — name a Solana pool, e.g. "BONK/SOL candles, 1h".',
+  'Zimmer can chart GeckoTerminal pool OHLCV â€” name a Solana pool, e.g. "SOL/USDC candles, 1h".',
   'Ask for a Solana ecosystem metric over time, e.g. "Solana DEX volume this month".',
 ]
 

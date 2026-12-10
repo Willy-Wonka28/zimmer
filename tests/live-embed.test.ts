@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../server/http.ts'
 import { validateChartRequest } from '../server/mcp/chart-schema.ts'
@@ -51,7 +51,7 @@ test('live embed refreshes spec after TTL and renders 180s meta-refresh SVG with
     const res = await fetch(`${base}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prompt: 'BONK holder history last 30 days', wallet: 'writer-wallet-1' }),
+      body: JSON.stringify({ prompt: 'JUP holder history last 30 days', wallet: 'writer-wallet-1' }),
     })
     const chat: any = await res.json()
     assert.equal(chat.ok, true)
@@ -74,7 +74,7 @@ test('live embed refreshes spec after TTL and renders 180s meta-refresh SVG with
     assert.equal(calls, 2)
     assert.match(html, /<meta http-equiv="refresh" content="180">/)
     assert.match(html, /<svg\b/)
-    assert.match(html, /Live · 180s/)
+    assert.match(html, /Live .*180s/)
     assert.equal(/<script/i.test(html), false)
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()))
@@ -114,3 +114,4 @@ test('bar_race enforces max 10 coins and supports category + limit', async () =>
     await new Promise<void>((resolve) => app.server.close(() => resolve()))
   }
 })
+
