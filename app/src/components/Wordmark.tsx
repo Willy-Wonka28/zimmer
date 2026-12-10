@@ -1,6 +1,6 @@
 import React from 'react'
 
-/** Frosted-glass wordmark: flat #42EAEA, no shadow/depth treatment. */
+/** Frosted-glass wordmark: frosted black, no shadow/depth treatment. */
 export function Wordmark({
   className = '',
   text = 'Zimmer',

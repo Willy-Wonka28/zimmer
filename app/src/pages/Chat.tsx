@@ -391,10 +391,10 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
 }
 
 const SUGGESTIONS = [
-  'SOL vs JUP price, last 30 days',
-  'Show BONK/SOL pool candles, 1h',
-  'Bubble chart of Solana movers this week',
-  'Solana DEX volume, last 90 days',
+  'Solana market cap over the last 90 days',
+  'Show me SOL/USDC pool candles for the last two days',
+  'Which Solana tokens are moving the most this week? Bubble chart please',
+  'SOL/USDC pool volume',
 ]
 
 

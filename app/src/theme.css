@@ -140,7 +140,7 @@ svg {
 }
 }
 
-/* Frosted-glass wordmark: flat frosted #42EAEA, no shadows. */
+/* Frosted-glass wordmark: frosted black, no shadows. */
 @layer components {
 .glass-word {
   position: relative;
@@ -151,8 +151,8 @@ svg {
   isolation: isolate;
 }
 .glass-word .glass-face {
-  color: rgba(66, 234, 234, 0.72);
-  -webkit-text-stroke: 0.5px rgba(255, 255, 255, 0.7);
+  color: rgba(20, 20, 22, 0.62);
+  -webkit-text-stroke: 0.5px rgba(255, 255, 255, 0.45);
 }
 
 /* Hero: a light-green highlighter sweeps across "live" once and stays. */
