@@ -109,6 +109,7 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
             </div>
             <pre className="no-scrollbar overflow-x-auto px-4 py-4 font-mono text-[12.5px] leading-relaxed text-ink">
 {`<iframe
+  src="https://zimmer.chat/e/bonk-sol-volume"
   width="640" height="360"
   frameborder="0" loading="lazy">
 </iframe>`}
