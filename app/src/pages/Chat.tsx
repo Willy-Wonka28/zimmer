@@ -1,11 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react'
+﻿import React, { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Infinite, Lock, Wallet } from 'iconoir-react'
 
 import { ChartCard } from '../components/ChartCard'
 import { Wordmark } from '../components/Wordmark'
 import { Composer } from '../components/Composer'
-import { LimitModal } from '../components/LimitModal'
 import { UsageRing } from '../components/UsageRing'
 import { respond, SEED_THREAD, type Message } from '../data/respond'
 import { quota, requestChart } from '../data/api'
@@ -52,7 +51,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
   const [used, setUsed] = useState(0)
   const [credits, setCredits] = useState(0)
   const [unlimited, setUnlimited] = useState(false)
-  const [modal, setModal] = useState(false)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -105,7 +103,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
     return () => {
       cancelled = true
     }
-  }, [wallet.address, modal])
+  }, [wallet.address])
 
   useEffect(() => {
     if (initialPrompt && wallet.connected && !sentInitial.current) {
@@ -134,10 +132,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
     const prompt = text.trim()
     const account = wallet.address
     if (!prompt || busy || !account) return
-    if (outOfFree && credits <= 0 && !unlimited) {
-      setModal(true)
-      return
-    }
+    if (outOfFree && credits <= 0 && !unlimited) return
     setDraft('')
     setBusy(true)
     const id = Date.now()
@@ -155,14 +150,11 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
     ])
 
     let reply: { text: string; chart?: ChartSpec; decline?: boolean }
-    let remaining: number | undefined
-    let showModal = false
 
     try {
       const res = await requestChart(prompt, account)
       if (res.kind === 'limit') {
-        showModal = true
-        reply = { text: 'You have used your 10 free charts. Choose an option to keep charting.' }
+        reply = { text: 'You have used your 10 free charts. Paid chart packs are coming soon.' }
       } else if (res.kind === 'invalid') {
         reply = { text: `I couldn't build that chart: ${(res.errors ?? []).join('; ')}` }
       } else {
@@ -171,17 +163,12 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
           chart: res.chart,
           decline: res.kind === 'decline',
         }
-        remaining = res.remaining
-        if (typeof remaining === 'number') {
-          setLeft(remaining)
-          setUsed(Math.max(0, FREE_LIMIT - remaining))
+        if (typeof res.remaining === 'number') {
+          setLeft(Math.max(0, res.remaining))
+          setUsed(Math.max(0, FREE_LIMIT - res.remaining))
         }
         if (typeof res.unlimited === 'boolean') setUnlimited(res.unlimited)
-        if (typeof res.paymentCredits === 'number') {
-          setCredits(res.paymentCredits)
-        } else if (res.quota?.decision === 'zimmer-paid' && !res.unlimited) {
-          setCredits((c) => Math.max(0, c - 1))
-        }
+        if (typeof res.paymentCredits === 'number') setCredits(res.paymentCredits)
       }
     } catch {
       // Backend unreachable (e.g. running only the Vite app): local demo mirror.
@@ -198,16 +185,16 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         ),
       )
       if (reply.chart) {
-        setLeft((l) => {
-          const next = typeof remaining === 'number' ? remaining : Math.max(0, l - 1)
-          setUsed(Math.max(0, FREE_LIMIT - next))
-          return next
+        // Refresh authoritative usage after a chart is generated.
+        void quota(account).then((q) => {
+          if (!q) return
+          setLeft(Math.max(0, Math.min(FREE_LIMIT, q.remaining)))
+          setUsed(Math.max(0, Math.min(FREE_LIMIT, q.used)))
+          setCredits(q.paymentCredits ?? 0)
+          setUnlimited(q.unlimited === true)
         })
-      } else if (typeof remaining === 'number') {
-        setLeft(remaining)
       }
       setBusy(false)
-      if (showModal) setModal(true)
     })
   }
 
@@ -334,16 +321,11 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold">You've used your 10 free charts</p>
-                  <p className="mt-0.5 text-[14px] text-muted">
-                    Pro adds 30 charts, Flo is unlimited. Pay with Solana to keep going.
-                  </p>
+                  <p className="mt-0.5 text-[14px] text-muted">Paid chart packs are coming soon. You can still review charts you already made.</p>
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <button onClick={onPricing} className="btn btn-secondary h-10 px-4 text-[13.5px]">
                     Pricing
-                  </button>
-                  <button onClick={() => setModal(true)} className="btn btn-primary h-10 px-4 text-[13.5px]">
-                    Continue
                   </button>
                 </div>
               </motion.div>
@@ -373,19 +355,6 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
           </p>
         </div>
       </div>
-
-      <LimitModal
-        open={modal}
-        onClose={() => setModal(false)}
-        wallet={wallet}
-        onVerified={(plan) => {
-          if (plan === 'flo') {
-            setUnlimited(true)
-            return
-          }
-          setCredits((c) => c + 30)
-        }}
-      />
     </div>
   )
 }
@@ -396,5 +365,3 @@ const SUGGESTIONS = [
   'Which Solana tokens are moving the most this week? Bubble chart please',
   'SOL/USDC pool volume',
 ]
-
-

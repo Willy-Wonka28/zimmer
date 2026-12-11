@@ -1,4 +1,4 @@
-import type { ChartSpec } from './charts'
+﻿import type { ChartSpec } from './charts'
 
 export type Attribution = {
   source: 'coingecko' | 'geckoterminal'
@@ -115,3 +115,4 @@ export async function verifyPayment(
   })
   return (await res.json()) as any
 }
+

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The one internal pipeline behind both front doors.
  *
  * Website chat API and the MCP server both call `runPipeline`. Website callers
@@ -45,17 +45,35 @@ export function createPipeline(deps) {
       const llm = req.llm ?? deps.llm
       const account = store.get(req.wallet)
       const generation = account.generationsUsed
+      const log = deps.log
+
+      // Every message that hits the backend counts as an attempt (including
+      // declines/invalid prompts) so unchartable prompts can't burn LLM credits
+      // without consuming quota.
+      store.increment(req.wallet)
+      const updatedAttempt = store.get(req.wallet)
+      const remaining = Math.max(0, freeLimit - updatedAttempt.generationsUsed)
+      const usage = { remaining, paymentCredits: updatedAttempt.paymentCredits, unlimited: updatedAttempt.unlimited }
+      log?.info?.('pipeline.request', {
+        surface,
+        wallet: req.wallet,
+        prompt: String(req.prompt ?? '').slice(0, 160),
+        generationBefore: generation,
+        generationAfter: updatedAttempt.generationsUsed,
+      })
 
       // 2. Single-call OpenRouter planner (intent + params) when available;
       //    otherwise fall back to classifyIntent + regex params.
       const explicitCall = Boolean(req.chartType || req.params)
       const requestedTopN = !explicitCall ? requestedLimit(req.prompt) : null
       if (requestedTopN !== null && requestedTopN > 10) {
+        log?.info?.('pipeline.decline', { reason: 'exceeds 10-token cap', requestedTopN, wallet: req.wallet })
         return {
           ok: true,
           kind: 'decline',
           text: `Zimmer charts up to 10 tokens at a time (you asked for ${requestedTopN}). Try "top 10" instead.`,
           intent: { answerable: false, branch: 'decline', tool: null, reason: 'exceeds 10-token cap' },
+          ...usage,
         }
       }
 
@@ -68,11 +86,13 @@ export function createPipeline(deps) {
           planned = null
         }
         if (planned?.action === 'decline_request') {
+          log?.info?.('pipeline.decline', { reason: planned.reason, planned: true })
           return {
             ok: true,
             kind: 'decline',
             text: planned.suggestion ? `${planned.reason} ${planned.suggestion}` : planned.reason,
             intent: { answerable: false, branch: 'decline', tool: null, reason: planned.reason },
+            ...usage,
           }
         }
         if (planned?.action === 'generate_chart') {
@@ -85,6 +105,7 @@ export function createPipeline(deps) {
         intent = await classifyIntent(req.prompt, { classify: llm?.classify })
         if (!intent.answerable) {
           // 3b. Decline is a normal chat message, never an error state.
+          log?.info?.('pipeline.decline', { reason: intent.reason, planned: false })
           return {
             ok: true,
             kind: 'decline',
@@ -92,6 +113,7 @@ export function createPipeline(deps) {
               ? `I can't chart that from CoinGecko/GeckoTerminal data. ${intent.suggestion}`
               : "I can't chart that from CoinGecko/GeckoTerminal data.",
             intent,
+            ...usage,
           }
         }
       }
@@ -110,7 +132,8 @@ export function createPipeline(deps) {
         unlimited: account.unlimited === true,
       })
       if (!quota.allowed) {
-        return { ok: false, kind: 'limit', quota, intent, remaining: 0 }
+        log?.warn?.('pipeline.limit', { wallet: req.wallet, generationAfter: updatedAttempt.generationsUsed, freeLimit, remaining })
+        return { ok: false, kind: 'limit', quota, intent, remaining, ...usage }
       }
 
       // 3a. Validate resolved parameters (structured, never a query string).
@@ -119,15 +142,17 @@ export function createPipeline(deps) {
       const titleOverride = req.title ?? planned?.title
       const check = validateChartRequest(chartType, params)
       if (!check.ok) {
+        log?.warn?.('pipeline.invalid_params', { chartType, errors: check.errors, explicitCall })
         if (!explicitCall) {
           return {
             ok: true,
             kind: 'decline',
             text: `I couldn't map that cleanly (${check.errors[0]}). Zimmer supports up to 10 tokens per chart.`,
             intent,
+            ...usage,
           }
         }
-        return { ok: false, kind: 'invalid', errors: check.errors, intent }
+        return { ok: false, kind: 'invalid', errors: check.errors, intent, ...usage }
       }
 
       // 4. Fetch data through CoinGecko MCP. Source flag comes from the chart type + params.
@@ -138,13 +163,14 @@ export function createPipeline(deps) {
         const raw = await deps.mcpClient.call(tool, params)
         data = normalizeData(raw, chartType, params)
       } catch (err) {
-        console.error('[zimmer] chart data fetch failed:', err?.message ?? err)
+        log?.error?.('pipeline.data_fetch_failed', { tool, chartType, params, error: err instanceof Error ? err : { message: String(err) } })
         if (!explicitCall) {
           return {
             ok: true,
             kind: 'decline',
             text: `CoinGecko didn't return usable chart data for that request. Try a known coin, category, or Solana pool.`,
             intent,
+            ...usage,
           }
         }
         throw err
@@ -183,7 +209,7 @@ export function createPipeline(deps) {
         try {
           mp4 = await renderMp4(chart, attribution)
         } catch (err) {
-          console.error('[zimmer] mp4 export unavailable:', err?.message ?? err)
+          log?.warn?.('pipeline.mp4_unavailable', { id, error: err instanceof Error ? err.message : String(err) })
         }
       }
       const embed = buildEmbedSnippet(id, { source, base: deps.publicBaseUrl })
@@ -202,12 +228,17 @@ export function createPipeline(deps) {
       }
       deps.artifacts?.set(id, { chart, attribution, refresh, gif, ...(mp4 ? { mp4 } : {}) })
 
-      store.increment(req.wallet)
+      // Counter was incremented at request start (counts all backend messages).
+      // Consume a paid credit only when a chart was actually generated.
       if (quota.decision === 'zimmer-paid' && account.unlimited !== true) {
         store.consumePaymentCredit(req.wallet)
       }
       const updated = store.get(req.wallet)
-      const remaining = Math.max(0, freeLimit - updated.generationsUsed)
+      const finalUsage = {
+        remaining: Math.max(0, freeLimit - updated.generationsUsed),
+        paymentCredits: updated.paymentCredits,
+        unlimited: updated.unlimited,
+      }
 
       const artifactRef = {
         id,
@@ -224,6 +255,8 @@ export function createPipeline(deps) {
         insight,
       }
 
+      log?.info?.('pipeline.chart_ready', { chartType, source, tool, id, wallet: req.wallet, ...finalUsage })
+
       // 5. MCP callers get only the finished artifact reference.
       if (surface === 'mcp') {
         return {
@@ -231,9 +264,7 @@ export function createPipeline(deps) {
           kind: 'artifact',
           artifact: artifactRef,
           quota,
-          remaining,
-          paymentCredits: updated.paymentCredits,
-          unlimited: updated.unlimited,
+          ...finalUsage,
           intent,
         }
       }
@@ -252,9 +283,7 @@ export function createPipeline(deps) {
         embed,
         insight,
         quota,
-        remaining,
-        paymentCredits: updated.paymentCredits,
-        unlimited: updated.unlimited,
+        ...finalUsage,
         intent,
         dataSource: source,
         dataTool: tool,
@@ -423,7 +452,7 @@ function labelFromTimestamp(ts) {
   return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
 }
 
-/** Biggest single-candle body move — the candlestick "sharp pump/dump" signal. */
+/** Biggest single-candle body move â€” the candlestick "sharp pump/dump" signal. */
 export function candleInsight(candles) {
   let maxPct = 0
   let at = 0
@@ -484,8 +513,8 @@ function buildChart({ chartType, params, data, source, title, insight }) {
     unit,
     source:
       source === 'geckoterminal'
-        ? `GeckoTerminal · ${capitalize(params.network ?? 'solana')}`
-        : 'CoinGecko · USD',
+        ? `GeckoTerminal Â· ${capitalize(params.network ?? 'solana')}`
+        : 'CoinGecko Â· USD',
     sourceKind: source,
     xLabels: data.xLabels,
     series,
@@ -539,22 +568,22 @@ function defaultTitle(chartType, params) {
   switch (chartType) {
     case 'candlestick':
       return params.coinId && !params.poolAddress
-        ? `${String(params.coinId).toUpperCase()} OHLCV · ${params.timeframe}`
-        : `Pool OHLCV · ${params.timeframe}`
+        ? `${String(params.coinId).toUpperCase()} OHLCV Â· ${params.timeframe}`
+        : `Pool OHLCV Â· ${params.timeframe}`
     case 'bar_race':
-      return `Solana market-cap race · ${params.days}d`
+      return `Solana market-cap race Â· ${params.days}d`
     case 'bubble':
-      return 'Solana movers · 24h'
+      return 'Solana movers Â· 24h'
     default:
-      if (params.metric === 'holder_history') return `Token holder history · ${params.days}d`
-      if (params.metric === 'pool_liquidity') return `Pool volume · ${params.days}d`
-      if (params.metric === 'coin_price') return `${String(params.coinId ?? 'SOL').toUpperCase()} price · ${params.days}d`
+      if (params.metric === 'holder_history') return `Token holder history Â· ${params.days}d`
+      if (params.metric === 'pool_liquidity') return `Pool volume Â· ${params.days}d`
+      if (params.metric === 'coin_price') return `${String(params.coinId ?? 'SOL').toUpperCase()} price Â· ${params.days}d`
       if (params.metric === 'coin_market_cap' || params.metric === 'coin_volume') {
         const coin = String(params.coinId ?? 'SOL').toUpperCase()
         const what = params.metric === 'coin_volume' ? 'volume' : 'market cap'
-        return `${coin} ${what} · ${params.days}d`
+        return `${coin} ${what} Â· ${params.days}d`
       }
-      return `Solana ${params.metric === 'solana_dex_volume' ? 'DEX volume' : 'market cap'} · ${params.days}d`
+      return `Solana ${params.metric === 'solana_dex_volume' ? 'DEX volume' : 'market cap'} Â· ${params.days}d`
   }
 }
 
@@ -702,3 +731,4 @@ function paramsForPrompt(prompt, chartType) {
       : 'coin_market_cap'
   return { metric, days, ...(named ? { coinId: named } : {}) }
 }
+

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * HTTP front door: website chat API + export + embed + MCP JSON-RPC endpoint.
  * Dependency-free (Node http). All business logic stays in the shared pipeline.
  */
@@ -8,6 +8,7 @@ import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { createPipeline } from './pipeline/pipeline.ts'
+import { log, mask, preview } from './logger.ts'
 import { createAccountStore, FREE_LIMIT } from './pipeline/quota.ts'
 import { createMcpServer } from './mcp/server.ts'
 import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
@@ -138,13 +139,17 @@ export function createApp(opts: any = {}) {
       if (url.pathname === '/api/payments/verify' && req.method === 'POST') {
         const body = await readJson(req)
         const wallet = String(body.wallet ?? '')
+        const plan = body.plan ? String(body.plan) : undefined
+        const signature = String(body.signature ?? '')
+        log.info('payments.verify.request', { wallet: mask(wallet), plan, signature: mask(signature, 6) })
         try {
           const payment = await payments.verify({
             wallet,
-            signature: String(body.signature ?? ''),
-            plan: body.plan ? String(body.plan) : undefined,
+            signature,
+            plan,
           })
           const account = pipeline.store.applyPlan(wallet, payment.plan)
+          log.info('payments.verify.ok', { wallet: mask(wallet), plan: payment.plan, lamports: payment.lamports })
           return json(res, 200, {
             ok: true,
             ...payment,
@@ -153,6 +158,7 @@ export function createApp(opts: any = {}) {
             remaining: Math.max(0, FREE_LIMIT - account.generationsUsed),
           })
         } catch (err) {
+          log.warn('payments.verify.failed', { wallet: mask(wallet), plan, error: err?.message ?? String(err) })
           return json(res, 402, { ok: false, error: err?.message ?? 'payment could not be verified' })
         }
       }
@@ -171,12 +177,21 @@ export function createApp(opts: any = {}) {
           })
         }
 
+        log.info('chat.request', { wallet: mask(wallet), prompt: preview(prompt, 160), hasChartType: Boolean(body.chartType) })
         const result = await pipeline.run({
           prompt,
           wallet,
           chartType: body.chartType,
           params: body.params,
           surface: 'web',
+        })
+        log.info('chat.result', {
+          wallet: mask(wallet),
+          kind: result.kind,
+          ok: result.ok,
+          remaining: result.remaining,
+          chartType: (result as any).chartType ?? result.chart?.kind ?? null,
+          source: (result as any).dataSource ?? null,
         })
 
         if (result.ok && result.kind === 'chart') {
@@ -319,6 +334,7 @@ export function createApp(opts: any = {}) {
       // Production static app (app/dist). SPA fallback to index.html.
       return serveStatic(url.pathname, res)
     } catch (err) {
+      log.error('http.error', { method: req.method, path: url.pathname, error: err instanceof Error ? err : { message: String(err) } })
       return json(res, 500, { ok: false, error: err?.message ?? 'internal error' })
     }
   })
@@ -345,9 +361,12 @@ async function handleMcp(mcp: any, rpc: any, wallet: string) {
     }
     if (rpc.method === 'tools/call') {
       const { name, arguments: args } = rpc.params ?? {}
+      log.info('mcp.tool_call', { wallet: mask(wallet), tool: name, chartType: args?.chart_type ?? null })
       const result = await mcp.callTool(name, args, {
         wallet,
       })
+      const err = Boolean((result as any)?.isError)
+      log.info('mcp.tool_result', { wallet: mask(wallet), tool: name, isError: err })
       return { jsonrpc: '2.0', id, result }
     }
     return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown method ${rpc.method}` } }
@@ -364,10 +383,10 @@ function embedHtml(artifact) {
       : `<img src="${a.logo.src}" alt="Powered by CoinGecko">`
   const svg = renderChartSvg(artifact.chart, a, { width: 640, height: 360 })
   const liveBadge = artifact.refresh
-    ? '<span class="live"><span class="dot"></span>Live · 180s</span>'
+    ? '<span class="live"><span class="dot"></span>Live Â· 180s</span>'
     : ''
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="180">
-<title>${escapeHtml(artifact.chart.title)} · Zimmer</title>
+<title>${escapeHtml(artifact.chart.title)} Â· Zimmer</title>
 <style>body{margin:0;background:#fcfbfc;font-family:system-ui,sans-serif;color:#0e1116;display:flex;flex-direction:column;min-height:100vh}
 main{flex:1;display:grid;place-items:center;padding:12px}main svg{width:100%;max-width:720px;height:auto;border-radius:12px;border:1px solid #e7e6ec;display:block}
 footer{padding:8px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
@@ -414,7 +433,7 @@ async function serveStatic(pathname, res) {
     } catch {
       return json(res, 404, {
         ok: false,
-        error: 'frontend build not found — run `npm run build` or use `npm run dev`',
+        error: 'frontend build not found â€” run `npm run build` or use `npm run dev`',
       })
     }
   }
@@ -463,3 +482,6 @@ function cors(res, status) {
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 }
+
+
+
