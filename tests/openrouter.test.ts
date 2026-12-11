@@ -1,33 +1,42 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createLlm } from '../server/llm/openrouter.ts'
+import { createLlm, parsePlan } from '../server/llm/openrouter.ts'
 
-function jsonResponse(content: string, status = 200) {
-  return new Response(
-    JSON.stringify({
-      choices: [{ message: { content } }],
-    }),
-    { status, headers: { 'content-type': 'application/json' } },
-  )
+const VALID_PLAN = {
+  action: 'generate_chart',
+  chart_type: 'line',
+  data_tool: 'get_coin_market_chart',
+  params: { coinId: 'solana', metric: 'coin_market_cap', days: 30 },
+  title: 'Solana market cap',
+  caption_template: '{asset} {direction} by {absolute_change_pct}% over the observed period.',
 }
 
-test('a 429 rotates to the next key and retries the same request', async () => {
+function jsonResponse(content: string, status = 200) {
+  return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+test('a 429 rotates to the next key and retries the same planning request', async () => {
   const used: string[] = []
   let calls = 0
   const fakeFetch = async (_url: string, init: any) => {
     used.push(init.headers.authorization.replace('Bearer ', ''))
     calls++
     if (calls <= 2) return jsonResponse('rate limited', 429)
-    return jsonResponse('{"answerable":true,"tool":"get_trending_pools","reason":"ok"}')
+    return jsonResponse(JSON.stringify(VALID_PLAN))
   }
 
   const llm = createLlm({ apiKeys: ['key-a', 'key-b', 'key-c'], model: 'test', fetchImpl: fakeFetch as any })
   assert.equal(llm.keyCount, 3)
 
-  const out = await llm.classify('Solana movers', ['get_trending_pools'])
-  assert.equal(out.answerable, true)
-  assert.equal(out.tool, 'get_trending_pools')
+  const out: any = await llm.plan('Solana market cap', { upstream: [], adapters: [] })
+  assert.equal(out.action, 'generate_chart')
+  assert.equal(out.chartType, 'line')
+  assert.equal(out.dataTool, 'get_coin_market_chart')
+  assert.equal(out.params.coinId, 'solana')
   assert.deepEqual(used, ['key-a', 'key-b', 'key-c'])
 })
 
@@ -40,12 +49,12 @@ test('the cursor stays on the key that worked for the next call', async () => {
       firstCall = false
       return jsonResponse('rate limited', 429)
     }
-    return jsonResponse('{"answerable":false,"tool":null,"reason":"no"}')
+    return jsonResponse(JSON.stringify(VALID_PLAN))
   }
 
   const llm = createLlm({ apiKeys: ['key-a', 'key-b'], model: 'test', fetchImpl: fakeFetch as any })
-  await llm.classify('one', ['get_trending_pools'])
-  await llm.classify('two', ['get_trending_pools'])
+  await llm.plan('one', {})
+  await llm.plan('two', {})
   assert.deepEqual(used, ['key-a', 'key-b', 'key-b'])
 })
 
@@ -55,7 +64,7 @@ test('all keys rate limited surfaces a 429 instead of inventing content', async 
     model: 'test',
     fetchImpl: (async () => jsonResponse('rate limited', 429)) as any,
   })
-  await assert.rejects(() => llm.classify('x', ['get_trending_pools']), /429/)
+  await assert.rejects(() => llm.plan('x', {}), /429/)
 })
 
 test('numbered keys and a comma list collapse into one deduped ping-pong list', () => {
@@ -67,7 +76,27 @@ test('numbered keys and a comma list collapse into one deduped ping-pong list', 
   assert.equal(llm.keyCount, 3)
 })
 
-test('no keys keeps the deterministic fallback enabled=false', () => {
+test('no keys disables the planner instead of falling back to heuristics', () => {
   const llm = createLlm({ apiKeys: [], model: 'test' })
   assert.equal(llm.enabled, false)
+  assert.equal((llm as any).plan, undefined)
+})
+
+test('parsePlan accepts a strict chart plan and rejects unknown fields', () => {
+  const plan: any = parsePlan(JSON.stringify(VALID_PLAN))
+  assert.equal(plan.chartType, 'line')
+  assert.equal(plan.dataTool, 'get_coin_market_chart')
+  assert.equal(plan.captionTemplate, VALID_PLAN.caption_template)
+
+  assert.throws(() => parsePlan(JSON.stringify({ ...VALID_PLAN, surprise: true })), /Unexpected plan fields/)
+  assert.throws(() => parsePlan(JSON.stringify({ ...VALID_PLAN, action: 'generate_chart', message: 'why' })), /Unexpected alternative explanation/)
+})
+
+test('parsePlan keeps declines tiny and rejects invented fields', () => {
+  const decline: any = parsePlan(JSON.stringify({ action: 'decline_request', reason: 'Future data is unavailable.' }))
+  assert.equal(decline.action, 'decline_request')
+  assert.equal(decline.reason, 'Future data is unavailable.')
+
+  assert.throws(() => parsePlan(JSON.stringify({ action: 'decline_request', reason: 'x', tool: 'sql' })), /Unexpected decline fields/)
+  assert.throws(() => parsePlan(JSON.stringify({ action: 'generate_chart', chart_type: 'pie', data_tool: 'x', params: {}, title: 'x', caption_template: 'x' })), /Unsupported caption template/)
 })

@@ -19,31 +19,25 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
   const [embedOpen, setEmbedOpen] = useState(false)
   const [embedReady, setEmbedReady] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState<'gif' | 'mp4' | null>(null)
 
   // Server returns the canonical snippet (PUBLIC_BASE_URL in prod). The local
   // origin is only the pre-registration placeholder.
   const [embed, setEmbed] = useState(
-    `<iframe src="${location.origin}/e/${chart.id}" width="640" height="360" frameborder="0" loading="lazy" title="Zimmer chart"></iframe>`,
+    `<iframe src="${location.origin}/e/${chart.id}" width="640" height="440" frameborder="0" loading="lazy" title="Zimmer chart"></iframe>`,
   )
 
-  /** Demo charts need to be handed to the server before /e/:id exists. */
   const ensureRegistered = async () => {
-    if (embedReady) return
+    if (embedReady) return true
     try {
-      const res = await fetch(`/api/charts/${encodeURIComponent(chart.id)}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(chart),
-      })
-      if (res.ok) {
-        const body = await res.json().catch(() => null)
-        if (body?.snippet) setEmbed(body.snippet)
-        setEmbedReady(true)
-      }
-    } catch {
-      /* embed stays unavailable; export still works */
-    }
+      const res = await fetch(`/api/charts/${encodeURIComponent(chart.id)}`)
+      if (!res.ok) throw new Error('This chart is no longer available to embed.')
+      const body = await res.json()
+      if (body?.snippet) setEmbed(body.snippet)
+      setEmbedReady(true)
+      return true
+    } catch { setError('This chart is no longer available to embed. Generate it again.'); return false }
   }
 
   const openEmbed = () => {
@@ -54,11 +48,11 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
   }
 
   const copy = async () => {
-    await ensureRegistered()
+    if (!(await ensureRegistered())) return
     try {
       await navigator.clipboard.writeText(embed)
     } catch {
-      /* clipboard unavailable */
+      setError('Could not copy the embed. Select and copy it manually.'); return
     }
     setCopied(true)
     setTimeout(() => setCopied(false), 1400)
@@ -66,19 +60,11 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
 
   const exportAs = async (format: 'gif' | 'mp4') => {
     setBusy(format)
+    setError('')
     try {
       const path = `/api/charts/${encodeURIComponent(chart.id)}/export?format=${format}`
-      let res = await fetch(path)
-      // Demo charts exist only in the browser; ask the server to render the
-      // posted spec instead of failing with "chart not found".
-      if (res.status === 404) {
-        res = await fetch(path, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(chart),
-        })
-      }
-      if (!res.ok) throw new Error('export failed')
+      const res = await fetch(path)
+      if (!res.ok) { const body=await res.json().catch(()=>null); throw new Error(body?.error||'Export failed. Please try again.') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -88,8 +74,8 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
       a.click()
       a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch {
-      /* keep the UI calm; a toast could live here */
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed. Please try again.')
     } finally {
       setBusy(null)
     }
@@ -163,6 +149,7 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
         )}
       </AnimatePresence>
 
+      {error && <p role="alert" className="px-4 py-2 text-sm text-down">{error}</p>}
       <AttributionFooter sourceKind={chart.sourceKind} compact={compact} />
     </div>
   )
@@ -179,7 +166,9 @@ export function AttributionFooter({
   sourceKind: ChartSpec['sourceKind']
   compact?: boolean
 }) {
-  const href = sourceKind === 'coingecko' ? 'https://www.coingecko.com/en/api' : 'https://www.geckoterminal.com'
+  const isOnchain = sourceKind === 'geckoterminal'
+  const href = 'https://www.coingecko.com/en/api'
+  const prefix = isOnchain ? 'On-chain data provided by' : 'Powered by'
 
   return (
     <div className={`flex justify-center border-t border-line bg-white ${compact ? 'px-3 py-1.5' : 'px-3 py-2.5 sm:px-4'}`}>
@@ -193,12 +182,11 @@ export function AttributionFooter({
       >
         <span className={`font-serif leading-none text-ink ${compact ? 'text-[14px]' : 'text-[16px] sm:text-[20px]'}`}>Zimmer</span>
         <span className="leading-none text-faint">;</span>
+        <span>{prefix}</span>
         <img
-          src="/brand/powered-by-coingecko.avif"
-          alt="Powered by CoinGecko"
-          className={`w-auto max-w-[65vw] object-contain ${
-            compact ? 'h-[24px] sm:h-[28px]' : 'h-[30px] sm:h-[45px] sm:max-w-none'
-          }`}
+          src="/brand/coingecko-api-lockup.svg"
+          alt="CoinGecko API"
+          className={`w-auto object-contain ${compact ? 'h-[18px]' : 'h-[22px] sm:h-[26px]'}`}
         />
       </a>
     </div>

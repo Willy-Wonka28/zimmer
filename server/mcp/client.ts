@@ -6,8 +6,7 @@
  * We keep Zimmer's logical tool names (`get_coin_market_chart`, ...) and translate
  * them into deterministic SDK snippets here — never into raw LLM query strings.
  *
- * When no real key is configured, `createDemoMcpClient` returns deterministic
- * stub data so the app and the stub test suite run end to end without a key.
+ * Demo clients are explicitly injected by tests only; production uses the public or authenticated MCP.
  */
 
 const FREE_MCP_URL = 'https://mcp.api.coingecko.com/mcp'
@@ -33,6 +32,8 @@ function timeoutSignal(ms = 30_000) {
 export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetchImpl = fetch, freeUrl = FREE_MCP_URL }) {
   let nextId = 1
   let discovered = null
+  let discoveredAt = 0
+  let discoveryPromise = null
   let initPromise = null
   /** The transport/auth pair that successfully initialized. */
   let active = null
@@ -146,7 +147,8 @@ export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetc
       signal: timeoutSignal(45_000),
       body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
     })
-    if (res.status === 401 || res.status === 403) {
+    if ([401,403,404].includes(res.status)) {
+      discovered = null
       // The key/session pairing changed; renegotiate on the next call.
       active = null
       throw new Error(`CoinGecko MCP HTTP ${res.status}`)
@@ -159,8 +161,25 @@ export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetc
   }
 
   async function discover() {
-    if (!discovered) discovered = await rpc('tools/list', {})
-    return discovered
+    if (discovered && Date.now()-discoveredAt < 300_000) return discovered
+    if (!discoveryPromise) discoveryPromise = (async () => {
+      const tools = []
+      let cursor
+      const seen = new Set()
+      do {
+        const page = await rpc('tools/list', cursor ? {cursor} : {})
+        if (!Array.isArray(page?.tools)) throw new Error('Invalid MCP tool catalogue')
+        tools.push(...page.tools)
+        cursor = page.nextCursor
+        if (cursor && seen.has(cursor)) throw new Error('Invalid MCP pagination')
+        seen.add(cursor)
+        if (tools.length > 1000 || seen.size > 30) throw new Error('MCP catalogue too large')
+      } while (cursor)
+      discovered = {tools}
+      discoveredAt = Date.now()
+      return discovered
+    })().finally(()=>{discoveryPromise=null})
+    return discoveryPromise
   }
 
   return {
@@ -171,12 +190,12 @@ export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetc
     async call(tool, params) {
       const listing = await discover()
       const names = (listing?.tools ?? []).map((t) => t.name)
-      if (names.includes(tool)) return normalizeLegacy(tool, await rpc('tools/call', { name: tool, arguments: params }), params)
       if (names.includes('execute')) {
         const code = codeForTool(tool, params)
         return normalizeExecute(tool, await rpc('tools/call', { name: 'execute', arguments: { code, intent: `Zimmer ${tool}` } }), params)
       }
-      throw new Error(`CoinGecko MCP exposes none of ${tool}/execute`)
+      if (names.includes(tool)) return normalizeExecute(tool, await rpc('tools/call', { name: tool, arguments: params }), params)
+      throw new Error(`CoinGecko MCP does not expose a registered transport for ${tool}`)
     },
   }
 }
@@ -198,225 +217,138 @@ function parseMaybeSse(text) {
 
 /** Deterministic snippets against the CoinGecko TypeScript SDK. */
 export function codeForTool(tool, params) {
-  switch (tool) {
+  const need = (v: any) => {if (typeof v !== 'string' || !v.trim() || v.length>256) throw new Error('Missing asset or network'); return q(v)}
+  const integer = (v: any, min: number, max: number) => {if (!Number.isInteger(v)||v<min||v>max) throw new Error('Invalid numeric parameter'); return v}
+  const metricField = (m: string) => {
+    if (m==='market_cap'||m==='coin_market_cap') return 'market_caps'
+    if (m==='price'||m==='coin_price') return 'prices'
+    if (m==='volume'||m==='coin_volume') return 'total_volumes'
+    throw new Error('Unsupported historical metric')
+  }
+  const marketSelection = () => {
+    if (params.category) return `{vs_currency:'usd',category:${need(params.category)},order:'market_cap_desc',per_page:${integer(params.limit,2,10)},page:1}`
+    if (!Array.isArray(params.coins)||params.coins.length<2||params.coins.length>10) throw new Error('Invalid coin list')
+    params.coins.forEach(need)
+    return `{vs_currency:'usd',ids:${q(params.coins.join(','))},per_page:10,page:1}`
+  }
+  switch(tool) {
+    case 'resolve_coin': return `async function run(client) { const result = await client.search.get({query:${need(params.query)}}); return {coins:result.coins}; }`
     case 'get_coin_market_chart': {
-      const coinId = params.coinId ?? 'solana'
-      return `async function run(client) {
-  const data = await client.coins.marketChart.get(${q(coinId)}, { vs_currency: 'usd', days: ${q(String(params.days))} });
-  return { prices: data.prices, market_caps: data.market_caps, total_volumes: data.total_volumes };
-}`
+      const id=need(params.coinId), field=metricField(params.metric), days=integer(params.days,1,365)
+      return `async function run(client) { const data=await client.coins.marketChart.get(${id},{vs_currency:'usd',days:${q(days)}}); const markets=await client.coins.markets.get({vs_currency:'usd',ids:${id}}); return {points:data.${field},coin:markets.find(m=>m.id===${id})}; }`
     }
     case 'get_coin_ohlc': {
-      const coinId = params.coinId ?? 'solana'
-      const days = Math.max(1, Math.ceil((params.limit ?? 48) / 6))
-      const validDays = [1, 7, 14, 30, 90, 180, 365].find((d) => d >= days) ?? 30
-      return `async function run(client) {
-  const ohlc = await client.coins.ohlc.get(${q(coinId)}, { vs_currency: 'usd', days: ${q(String(validDays))} });
-  return { ohlc };
-}`
+      const id=need(params.coinId), limit=integer(params.limit,10,500)
+      const interval=params.timeframe==='1h'?'hourly':params.timeframe==='1d'?'daily':params.timeframe==='4h'?null:undefined
+      if (interval===undefined) throw new Error('Unsupported candle interval')
+      const hours=params.timeframe==='1h'?1:params.timeframe==='4h'?4:24
+      const daysNeeded=Math.ceil(limit*hours/24)+1
+      const maxDays=interval==='hourly'?90:interval==='daily'?180:30
+      const days=[1,7,14,30,90,180].find(d=>d>=daysNeeded&&d<=maxDays)
+      if (!days) throw new Error('Requested candle history exceeds supported granularity')
+      return `async function run(client) { const ohlc=await client.coins.ohlc.get(${id},{vs_currency:'usd',days:${q(days)}${interval?`,interval:${q(interval)}`:''}}); const markets=await client.coins.markets.get({vs_currency:'usd',ids:${id}}); return {ohlc,coin:markets.find(m=>m.id===${id})}; }`
     }
     case 'get_coins_market_chart': {
-      const limit = Math.min(Math.max(Number(params.limit ?? 10), 2), 10)
-      if (params.category) {
-        return `async function run(client) {
-  const markets = await client.coins.markets.get({
-    vs_currency: 'usd',
-    category: ${q(params.category)},
-    order: 'market_cap_desc',
-    per_page: ${limit},
-    page: 1
-  });
-  const out = [];
-  for (const m of (markets || []).slice(0, ${limit})) {
-    const data = await client.coins.marketChart.get(m.id, { vs_currency: 'usd', days: ${q(String(params.days))} });
-    out.push({ id: m.id, symbol: m.symbol, image: m.image, market_caps: data.market_caps });
-  }
-  return { series: out };
-}`
-      }
-      const coins = (Array.isArray(params.coins) ? params.coins : []).slice(0, 10)
-      return `async function run(client) {
-  const ids = ${JSON.stringify(coins)};
-  let meta = {};
-  try {
-    const markets = await client.coins.markets.get({ vs_currency: 'usd', ids: ids.join(',') });
-    for (const m of markets || []) meta[m.id] = { symbol: m.symbol, image: m.image };
-  } catch {}
-  const out = [];
-  for (const id of ids) {
-    const data = await client.coins.marketChart.get(id, { vs_currency: 'usd', days: ${q(String(params.days))} });
-    out.push({ id, symbol: meta[id]?.symbol, image: meta[id]?.image, market_caps: data.market_caps });
-  }
-  return { series: out };
-}`
+      const selection=marketSelection(), days=integer(params.days,1,365), field=metricField(params.metric)
+      return `async function run(client) { const markets=await client.coins.markets.get(${selection}); const out=[]; for(const m of markets){const data=await client.coins.marketChart.get(m.id,{vs_currency:'usd',days:${q(days)}});out.push({id:m.id,name:m.name,symbol:m.symbol,image:m.image,points:data.${field}});}return {series:out}; }`
     }
-    case 'get_trending_pools': {
-      const network = params.network ?? 'solana'
-      return `async function run(client) {
-  const res = await client.onchain.networks.trendingPools.getNetwork(${q(network)}, { include: 'base_token' });
-  return { pools: res.data };
-}`
+    case 'get_coin_bubbles': {
+      const selection=marketSelection()
+      if (!['1h','24h','7d','14d','30d','200d','1y'].includes(params.window)||!['market_cap','volume'].includes(params.metric)) throw new Error('Unsupported bubble parameters')
+      return `async function run(client) {const markets=await client.coins.markets.get({...${selection},price_change_percentage:${q(params.window)}});return {markets};}`
     }
-    case 'get_pool_ohlcv': {
-      const network = params.network ?? 'solana'
-      const timeframe = params.timeframe === '1d' ? 'day' : 'hour'
-      const aggregate = params.timeframe === '4h' ? '4' : '1'
-      return `async function run(client) {
-  const res = await client.onchain.networks.pools.ohlcv.getTimeframe(${q(timeframe)}, {
-    network: ${q(network)},
-    pool_address: ${q(params.poolAddress)},
-    aggregate: ${q(aggregate)},
-    limit: ${Number(params.limit)},
-    currency: 'usd'
-  });
-  return { ohlcv: res.data.attributes.ohlcv_list, meta: res.meta };
-}`
+    case 'get_pool_ohlcv':
+    case 'get_pool_volume': {
+      const network=need(params.network), address=need(params.poolAddress)
+      const interval=tool==='get_pool_volume'?'1d':params.timeframe
+      if (!['1h','4h','1d'].includes(interval)) throw new Error('Unsupported pool interval')
+      const limit=tool==='get_pool_volume'?integer(params.days,1,365):integer(params.limit,10,500)
+      const timeframe=interval==='1d'?'day':'hour', aggregate=interval==='4h'?'4':'1'
+      return `async function run(client) {const res=await client.onchain.networks.pools.ohlcv.getTimeframe(${q(timeframe)},{network:${network},pool_address:${address},aggregate:${q(aggregate)},limit:${limit},currency:'usd'});return {ohlcv:res.data.attributes.ohlcv_list,meta:res.meta};}`
     }
     case 'get_token_holders_chart': {
-      const network = params.network ?? 'solana'
-      // The SDK type is `{ network, days?: '7' | '30' | 'max' }` — there is no
-      // `timeframe` field (the generated types reject it).
-      const requested = Number(params.days ?? 30)
-      const days = requested <= 7 ? '7' : requested <= 30 ? '30' : 'max'
-      return `async function run(client) {
-  const res = await client.onchain.networks.tokens.holdersChart.get(${q(params.tokenAddress)}, {
-    network: ${q(network)},
-    days: ${q(days)}
-  });
-  return { holders: res?.data?.attributes?.token_holders_list ?? [] };
-}`
+      if (![7,30].includes(params.days)) throw new Error('Unsupported holder period')
+      return `async function run(client) {const res=await client.onchain.networks.tokens.holdersChart.get(${need(params.tokenAddress)},{network:${need(params.network)},days:${q(params.days)}});return {holders:res?.data?.attributes?.token_holders_list};}`
     }
-    case 'get_pool_info': {
-      const network = params.network ?? 'solana'
-      const limit = Math.min(Math.max(Number(params.days ?? 30), 7), 90)
-      return `async function run(client) {
-  const [pool, ohlcv] = await Promise.all([
-    client.onchain.networks.pools.getAddress(${q(params.poolAddress)}, { network: ${q(network)} }),
-    client.onchain.networks.pools.ohlcv.getTimeframe('day', {
-      network: ${q(network)},
-      pool_address: ${q(params.poolAddress)},
-      aggregate: '1',
-      limit: ${limit},
-      currency: 'usd'
-    })
-  ]);
-  const record = Array.isArray(pool?.data) ? pool.data[0] : pool?.data;
-  const reserve = Number(record?.attributes?.reserve_in_usd ?? record?.reserve_in_usd ?? 0);
-  return { reserve_in_usd: reserve, ohlcv: ohlcv?.data?.attributes?.ohlcv_list ?? [] };
-}`
-    }
-    default:
-      throw new Error(`No live CoinGecko mapping for ${tool}`)
+    default: throw new Error('Unsupported CoinGecko operation')
   }
 }
 
-function normalizeExecute(tool, result, params) {
-  const payload = unwrapExecute(parseContent(result))
-  switch (tool) {
-    case 'get_coin_market_chart': {
-      const metric =
-        params.metric === 'solana_dex_volume' || params.metric === 'coin_volume'
-          ? 'total_volumes'
-          : params.metric === 'coin_price'
-            ? 'prices'
-            : 'market_caps'
-      const points = toPairs(payload?.[metric] ?? [])
-      return { series: points.map((p) => p[1]), xLabels: points.map((p) => labelFromTs(p[0])) }
-    }
-    case 'get_coin_ohlc': {
-      const rows = Array.isArray(payload?.ohlc) ? payload.ohlc : []
-      const candles = rows
-        .map((row) => ({ t: row[0], o: row[1], h: row[2], l: row[3], c: row[4], v: 0 }))
-        .filter((c) => [c.o, c.h, c.l, c.c].every(Number.isFinite))
-      const slice = params.limit ? candles.slice(-Number(params.limit)) : candles
-      return {
-        series: slice.map((c) => c.c),
-        candles: slice,
-        xLabels: slice.map((c) => labelFromTs(c.t, params.timeframe !== '1d')),
+const number = (v: any) => typeof v==='number' && Number.isFinite(v)
+function exactCoinRows(rows, params) {
+  if (!Array.isArray(rows)) throw new Error('Missing market data')
+  const expected = params.coins ?? []
+  if (expected.length) {
+    if (expected.some(id=>rows.filter(r=>r.id===id).length!==1)) throw new Error('Requested coin data is missing')
+    return expected.map(id=>rows.find(r=>r.id===id))
+  }
+  if (rows.length!==params.limit || new Set(rows.map(r=>r.id)).size!==rows.length) throw new Error('Incomplete category ranking')
+  return rows
+}
+function coinInfo(coin, id) {
+  if (!coin || coin.id!==id) throw new Error('Asset identity not confirmed')
+  return {assetName:String(coin.name||coin.symbol||coin.id), image:typeof coin.image==='string'?coin.image:undefined}
+}
+function candlesFrom(rows, interval, limit, volume) {
+  if (!Array.isArray(rows)) throw new Error('Missing OHLC data')
+  const candles=rows.map(row=>({t:timestampMs(row?.[0]),o:row?.[1],h:row?.[2],l:row?.[3],c:row?.[4],...(volume?{v:row?.[5]}:{})})).sort((a,b)=>a.t-b.t)
+  if (candles.some(c=>![c.t,c.o,c.h,c.l,c.c].every(number)||c.l>Math.min(c.o,c.c)||c.h<Math.max(c.o,c.c)||c.l<0||volume&&(!number(c.v)||c.v<0))) throw new Error('Invalid OHLC data')
+  const sliced=candles.slice(-limit)
+  if (sliced.length!==limit) throw new Error('Insufficient candles for requested history')
+  const step=interval==='1h'?3600000:interval==='4h'?14400000:86400000
+  if (sliced.some((c,i)=>i>0&&c.t-sliced[i-1].t!==step)) throw new Error('Requested candle interval is unavailable or contains gaps')
+  return sliced
+}
+export function normalizeExecute(tool, result, params) {
+  const payload=unwrapExecute(parseContent(result))
+  switch(tool) {
+    case 'resolve_coin': {
+      const query=String(params.query).trim().toLowerCase()
+      const rows=Array.isArray(payload?.coins)?payload.coins:[]
+      const unique=(list:any[])=>[...new Map(list.filter(c=>c&&typeof c.id==='string'&&c.id).map(c=>[c.id,c])).values()]
+      const exact=(field:string)=>unique(rows.filter(c=>typeof c?.[field]==='string'&&c[field].trim().toLowerCase()===query))
+      // Canonical IDs are unambiguous even when several tokens share a name or
+      // symbol (for example "bitcoin", "solana", "ethereum" in search results).
+      for (const field of ['id','symbol','name']) {
+        const matches=exact(field)
+        if(matches.length===1)return {coinId:matches[0].id,assetName:matches[0].name}
+        if(matches.length>1)return {coinId:null,reason:'ambiguous'}
       }
+      // A single search hit is safe to use; multiple hits stay fail-closed.
+      const all=unique(rows)
+      return all.length===1?{coinId:all[0].id,assetName:all[0].name}:{coinId:null,reason:all.length?'ambiguous':'not_found'}
+    }
+    case 'get_coin_market_chart': {
+      const points=toPairs(payload?.points)
+      return {...coinInfo(payload?.coin,params.coinId),series:points.map(p=>p[1]),timestamps:points.map(p=>p[0]),xLabels:points.map(p=>labelFromTs(p[0],true))}
+    }
+    case 'get_coin_ohlc':
+    case 'get_pool_ohlcv': {
+      const coin=tool==='get_coin_ohlc'
+      const candles=candlesFrom(coin?payload?.ohlc:payload?.ohlcv,params.timeframe,params.limit,!coin)
+      return {...(coin?coinInfo(payload?.coin,params.coinId):{}),series:candles.map(c=>c.c),candles,timestamps:candles.map(c=>c.t),xLabels:candles.map(c=>labelFromTs(c.t,true)),meta:payload?.meta}
     }
     case 'get_coins_market_chart': {
-      const rows = Array.isArray(payload?.series) ? payload.series : []
-      const normalized = rows
-        .map((row, i) => ({
-          label: row.symbol ? String(row.symbol).toUpperCase() : displayCoin(row.id),
-          color: ['violet', 'teal', 'pink', 'blue'][i % 4],
-          ...(typeof row.image === 'string' && row.image ? { image: row.image } : {}),
-          values: toPairs(row.market_caps).map((p) => p[1]),
-          timestamps: toPairs(row.market_caps).map((p) => p[0]),
-        }))
-        .filter((row) => row.values.length > 1)
-      return {
-        series: normalized[0]?.values ?? [],
-        seriesList: normalized,
-        xLabels: normalized[0]?.timestamps.map(labelFromTs) ?? [],
-      }
+      const rows=exactCoinRows(payload?.series,params)
+      const normalized=rows.map((row,i)=>{const points=toPairs(row.points);if(points.length<2)throw new Error('Missing historical series');return {id:row.id,label:String(row.symbol||row.name||row.id).toUpperCase(),color:['violet','blue','orange','indigo','cyan'][i%5],image:row.image,values:points.map(p=>p[1]),timestamps:points.map(p=>p[0])}})
+      return {series:normalized[0].values,seriesList:normalized,timestamps:normalized[0].timestamps,xLabels:normalized[0].timestamps.map(t=>labelFromTs(t,true))}
     }
-    case 'get_trending_pools': {
-      const pools = Array.isArray(payload?.pools) ? payload.pools : []
-      const bubbles = pools
-        .map((pool, i) => {
-          const a = pool?.attributes ?? pool
-          const label = a?.base_token?.symbol ?? a?.name?.split(' / ')[0] ?? `Pool ${i + 1}`
-          return {
-            label: String(label).toUpperCase(),
-            x: Number(a?.price_change_percentage?.h24 ?? 0),
-            y: Number(a?.volume_usd?.h24 ?? 0),
-            r: Number(a?.market_cap_usd ?? a?.reserve_in_usd ?? 0),
-            color: ['teal', 'violet', 'pink', 'blue'][i % 4],
-          }
-        })
-        .filter((b) => Number.isFinite(b.x) && Number.isFinite(b.y))
-      return { series: bubbles.map((b) => b.y), bubbles }
-    }
-    case 'get_pool_ohlcv': {
-      const rows = Array.isArray(payload?.ohlcv) ? payload.ohlcv : []
-      const candles = rows
-        .map((row) => ({ t: row[0], o: row[1], h: row[2], l: row[3], c: row[4], v: row[5] }))
-        .filter((c) => [c.o, c.h, c.l, c.c].every(Number.isFinite))
-      return {
-        series: candles.map((c) => c.c),
-        candles,
-        xLabels: candles.map((c) => labelFromTs(c.t, true)),
-        meta: payload?.meta,
-      }
+    case 'get_coin_bubbles': {
+      const rows=exactCoinRows(payload?.markets,params)
+      const bubbles=rows.map(row=>{const change=row[`price_change_percentage_${params.window}_in_currency`]??(params.window==='24h'?row.price_change_percentage_24h:undefined);const size=params.metric==='volume'?row.total_volume:row.market_cap;if(!number(change)||!number(size)||size<0)throw new Error('Requested bubble statistic unavailable');return {label:String(row.symbol||row.name||row.id).toUpperCase(),id:row.id,x:change,y:row.total_volume,r:size,color:change>=0?'up':'down',image:row.image}})
+      return {series:bubbles.map(b=>b.r),bubbles,xLabels:bubbles.map(b=>b.label)}
     }
     case 'get_token_holders_chart': {
-      // `token_holders_list` is [[ISO timestamp, holder_count], ...] — the
-      // timestamp is a date string, not epoch ms, so `toPairs` would drop it.
-      const rawRows = Array.isArray(payload?.holders) ? payload.holders : []
-      const points = rawRows
-        .map((r) =>
-          Array.isArray(r)
-            ? r
-            : [r?.timestamp ?? r?.t ?? r?.date, r?.holders ?? r?.holder_count ?? r?.count ?? r?.value],
-        )
-        .map(([t, v]) => [t, Number(v)])
-        .filter(([, v]) => Number.isFinite(v))
-      return { series: points.map((p) => p[1]), xLabels: points.map((p) => labelFromTs(p[0])) }
+      const points=toPairs(payload?.holders)
+      return {series:points.map(p=>p[1]),timestamps:points.map(p=>p[0]),xLabels:points.map(p=>labelFromTs(p[0],true))}
     }
-    case 'get_pool_info': {
-      // The API publishes the *current* reserve only — no reserve history. So we
-      // plot the real per-period USD volume (which it does publish) instead of
-      // inventing a historical liquidity line, and carry the reserve as metadata.
-      const rows = Array.isArray(payload?.ohlcv) ? payload.ohlcv : []
-      const reserve = Number(payload?.reserve_in_usd ?? 0)
-      const series = rows.map((r) => Number(r[5] ?? 0)).filter(Number.isFinite)
-      return {
-        series,
-        xLabels: rows.map((r) => labelFromTs(Number(r[0]) * 1000)),
-        meta: { reserve_in_usd: reserve },
-      }
+    case 'get_pool_volume': {
+      // A one-day request yields one observation: the line renderer requires >=2.
+      const candles=candlesFrom(payload?.ohlcv,'1d',params.days,true)
+      return {series:candles.map(c=>c.v),timestamps:candles.map(c=>c.t),xLabels:candles.map(c=>labelFromTs(c.t,true))}
     }
-    default:
-      return payload
+    default: throw new Error('Unsupported normalization')
   }
-}
-
-function normalizeLegacy(tool, result, params) {
-  const payload = unwrapExecute(parseContent(result))
-  if (payload?.series || payload?.prices) return payload
-  return normalizeExecute(tool, result, params)
 }
 
 /**
@@ -443,148 +375,24 @@ function parseContent(result) {
   }
 }
 
+export function timestampMs(ts: any) {
+  if (ts===null||ts===undefined||ts==='') return NaN
+  const numeric=Number(ts)
+  return Number.isFinite(numeric)?(Math.abs(numeric)<100_000_000_000?numeric*1000:numeric):Date.parse(String(ts))
+}
 function toPairs(value) {
-  if (!Array.isArray(value)) return []
-  return value
-    .map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [Number(p?.t), Number(p?.v ?? p?.value)]))
-    .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
+  if (!Array.isArray(value)) throw new Error('Missing historical series')
+  const rows=value.map(p=>Array.isArray(p)?[timestampMs(p[0]),p[1]]:[timestampMs(p?.t??p?.timestamp??p?.date),p?.v??p?.value??p?.holders??p?.holder_count??p?.count])
+  if(rows.some(p=>!number(p[0])||!number(p[1])||p[1]<0))throw new Error('Invalid historical observation')
+  rows.sort((a,b)=>a[0]-b[0]);if(new Set(rows.map(p=>p[0])).size!==rows.length)throw new Error('Duplicate timestamps')
+  return rows
 }
-
-function labelFromTs(ts, hours = false) {
-  // Timestamps arrive as epoch numbers for most series and as ISO date strings
-  // for token-holder history. Handle both.
-  const numeric = Number(ts)
-  const d = new Date(Number.isFinite(numeric) ? numeric : String(ts))
-  if (Number.isNaN(d.getTime())) return String(ts)
-  if (hours) {
-    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
-  }
-  return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
-}
-
-function displayCoin(id) {
-  return String(id)
-    .replace('jupiter-exchange-solana', 'JUP')
-    .replace('cat-in-a-dogs-world', 'MEW')
-    .replace('official-trump', 'TRUMP')
-    .replace('dogwifcoin', 'WIF')
-    .replace('shiba-inu', 'SHIB')
-    .replace('dogecoin', 'DOGE')
-    .replace('solana', 'SOL')
-    .toUpperCase()
+export function labelFromTs(ts, hours = false) {
+  const d=new Date(timestampMs(ts))
+  if(Number.isNaN(d.getTime()))throw new Error('Invalid timestamp')
+  return hours?`${d.toISOString().slice(0,10)} ${d.toISOString().slice(11,16)} UTC`:d.toISOString().slice(0,10)
 }
 
 function q(s) {
   return JSON.stringify(String(s))
-}
-
-/** Deterministic demo data source — used when no CoinGecko key is configured. */
-export function createDemoMcpClient() {
-  return {
-    model: 'demo',
-    async discover() {
-      return { tools: [] }
-    },
-    async call(tool, params) {
-      const seed = hash(`${tool}:${JSON.stringify(params)}`)
-      if (tool === 'get_pool_ohlcv' || tool === 'get_coin_ohlc') {
-        const n = Math.min(params.limit ?? 48, 120)
-        const closes = walk(seed, n)
-        const candles = closes.map((c, i) => {
-          const o = i === 0 ? c * 0.995 : closes[i - 1]
-          return {
-            t: Date.now() - (n - i) * 3_600_000,
-            o,
-            c,
-            h: Math.max(o, c) * (1 + (0.004 + ((seed + i) % 5) * 0.002)),
-            l: Math.min(o, c) * (1 - (0.004 + ((seed + i) % 3) * 0.002)),
-            v: 1000 + ((seed + i * 37) % 9000),
-          }
-        })
-        return {
-          series: closes,
-          candles,
-          xLabels: candles.map((c) => labelFromTs(c.t, true)),
-        }
-      }
-      if (tool === 'get_token_holders_chart') {
-        const n = Math.min(params.days ?? 30, 90)
-        const series = walk(seed, n, 18_400).map((v) => Math.round(v))
-        return { series, xLabels: labelsFromNow(n) }
-      }
-      if (tool === 'get_pool_info') {
-        const n = Math.min(params.days ?? 30, 90)
-        const series = walk(seed, n, 12_500_000)
-        return { series, xLabels: labelsFromNow(n) }
-      }
-      if (tool === 'get_coins_market_chart') {
-        const memeDefaults = [
-          'dogecoin',
-          'shiba-inu',
-          'pepe',
-          'dogwifcoin',
-          'floki',
-          'popcat',
-          'brett',
-          'cat-in-a-dogs-world',
-          'official-trump',
-          'jupiter-exchange-solana',
-        ]
-        const limit = Math.min(Math.max(Number(params.limit ?? 10), 2), 10)
-        const coins = Array.isArray(params.coins)
-          ? params.coins.slice(0, 10)
-          : memeDefaults.slice(0, limit)
-        const n = Math.min(params.days ?? 30, 90)
-        const seriesList = coins.map((id, i) => ({
-          label: displayCoin(id),
-          color: ['violet', 'teal', 'pink', 'blue'][i % 4],
-          values: walk(seed + i * 97, n, Math.max(10, 120 - i * 11)),
-        }))
-        return { series: seriesList[0].values, seriesList, xLabels: labelsFromNow(n) }
-      }
-      if (tool === 'get_trending_pools') {
-        const n = 12
-        const bubbles = Array.from({ length: n }, (_, i) => ({
-          label: ['SOL', 'WIF', 'JUP', 'JTO', 'PYTH', 'RAY', 'ORCA', 'MNDE', 'SAMO', 'WEN', 'POPCAT', 'DRIFT'][i],
-          x: ((hash(`${seed}:${i}`) % 4000) - 1600) / 100,
-          y: 1e5 + (hash(`${seed}:y${i}`) % 500) * 1e5,
-          r: 1e7 + (hash(`${seed}:r${i}`) % 800) * 1e7,
-          color: ['teal', 'violet', 'pink', 'blue'][i % 4],
-        }))
-        return { series: bubbles.map((b) => b.y), bubbles }
-      }
-      const n = Math.min(params.days ?? 30, 90)
-      return { series: walk(seed, n) }
-    },
-  }
-}
-
-function labelsFromNow(n) {
-  const end = new Date()
-  return Array.from({ length: n }, (_, i) => {
-    const d = new Date(end)
-    d.setDate(end.getDate() - (n - 1 - i))
-    return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
-  })
-}
-
-function walk(seed, n, start = 100) {
-  let s = seed % 233280 || 7
-  const rand = () => {
-    s = (s * 9301 + 49297) % 233280
-    return s / 233280
-  }
-  const out = []
-  let v = start + rand() * 20
-  for (let i = 0; i < n; i++) {
-    v = Math.max(v * (1 + (rand() - 0.48) * 0.12), 1)
-    out.push(Number(v.toFixed(2)))
-  }
-  return out
-}
-
-function hash(str) {
-  let h = 0
-  for (let i = 0; i < str.length; i++) h = (Math.imul(31, h) + str.charCodeAt(i)) | 0
-  return h >>> 0
 }

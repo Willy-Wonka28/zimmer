@@ -59,10 +59,11 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
         >
           <span className="font-serif text-[24px] leading-none text-ink sm:text-[30px]">Zimmer</span>
           <span className="leading-none text-faint">;</span>
+          <span className="text-[15px] sm:text-[19px]">Powered by</span>
           <img
-            src="/brand/powered-by-coingecko.avif"
-            alt="On-chain data provided by CoinGecko"
-            className="h-[44px] w-auto mix-blend-multiply sm:h-[64px] lg:h-[72px]"
+            src="/brand/coingecko-api-lockup.svg"
+            alt="CoinGecko API"
+            className="h-[34px] w-auto sm:h-[48px] lg:h-[54px]"
           />
         </a>
       </section>

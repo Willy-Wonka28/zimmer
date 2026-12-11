@@ -1,32 +1,36 @@
 /**
- * Attribution. Selected automatically from which tool(s) actually supplied the
- * chart's data. Never both sources, never neither.
+ * Source-accurate attribution. Exactly one official source per chart.
  *
- * Wording is official and must not be reworded (see RESOURCES.md).
+ * Both data classes render the same official CoinGecko API lockup image so the
+ * footer looks consistent everywhere. Only the descriptive prefix changes:
+ *   - market data -> "Powered by"
+ *   - on-chain data -> "On-chain data provided by"
+ * The full text is kept in `text` for exports, tests and single-attribution
+ * checks. `prefix` is what the UI/export render before the lockup image.
  */
+const API_LOCKUP = {
+  src: '/brand/coingecko-api-lockup.svg',
+  alt: 'CoinGecko API',
+  width: 1000,
+  height: 182,
+}
 
 const ATTRIBUTION = {
   coingecko: {
     source: 'coingecko',
-    text: 'Zimmer; Powered by CoinGecko',
+    text: 'Zimmer; Powered by CoinGecko API',
+    prefix: 'Powered by',
     href: 'https://www.coingecko.com/en/api',
-    logo: {
-      src: '/brand/powered-by-coingecko.avif',
-      alt: 'Powered by CoinGecko',
-      width: 276,
-      height: 48,
-    },
+    style: 'logo',
+    logo: API_LOCKUP,
   },
   geckoterminal: {
     source: 'geckoterminal',
-    text: 'Zimmer; Powered by GeckoTerminal',
-    href: 'https://www.geckoterminal.com',
-    logo: {
-      src: '/brand/powered-by-coingecko.avif',
-      alt: 'Powered by CoinGecko',
-      width: 276,
-      height: 48,
-    },
+    text: 'Zimmer; On-chain data provided by CoinGecko API',
+    prefix: 'On-chain data provided by',
+    href: 'https://www.coingecko.com/en/api',
+    style: 'logo',
+    logo: API_LOCKUP,
   },
 }
 
@@ -56,8 +60,10 @@ export function pickAttribution(flag) {
   return {
     source: a.source,
     text: a.text,
+    prefix: a.prefix,
     href: a.href,
-    logo: { ...a.logo },
+    style: a.style,
+    logo: a.logo ? { ...a.logo } : null,
   }
 }
 
@@ -68,12 +74,12 @@ export function attributionFooter(flag) {
 
 /** Validate that a rendered artifact carries exactly one correct attribution. */
 export function assertSingleAttribution(html) {
-  const hasCg = html.includes('Powered by CoinGecko')
-  const hasGt = html.includes('Powered by GeckoTerminal')
+  const hasCg = html.includes('Powered by CoinGecko API')
+  const hasGt = html.includes('On-chain data provided by CoinGecko API')
   if (hasCg === hasGt) {
     throw new Error('artifact must carry exactly one attribution, never both or neither')
   }
   return hasCg ? 'coingecko' : 'geckoterminal'
 }
 
-export { ATTRIBUTION }
+export { ATTRIBUTION, API_LOCKUP }

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * HTTP front door: website chat API + export + embed + MCP JSON-RPC endpoint.
  * Dependency-free (Node http). All business logic stays in the shared pipeline.
  */
@@ -11,14 +11,13 @@ import { createPipeline } from './pipeline/pipeline.ts'
 import { log, mask, preview } from './logger.ts'
 import { createAccountStore, FREE_LIMIT } from './pipeline/quota.ts'
 import { createMcpServer } from './mcp/server.ts'
-import { createCoinGeckoMcpClient, createDemoMcpClient } from './mcp/client.ts'
+import { createCoinGeckoMcpClient } from './mcp/client.ts'
 import { createLlm } from './llm/openrouter.ts'
 import { createSolanaPaymentVerifier } from './payments/solana.ts'
 import { paymentPlans } from './payments/plans.ts'
 import { renderGif } from './export/gif.ts'
 import { renderMp4 } from './export/mp4.ts'
-import { renderChartSvg } from './export/chart-svg.ts'
-import { pickAttribution } from './pipeline/attribution.ts'
+import { resolveChartImagesForRaster } from './export/images.ts'
 import { buildEmbedSnippet } from './export/snippet.ts'
 import { createPersistence } from './storage.ts'
 import { loadConfig, hasRealKey } from './config.ts'
@@ -51,9 +50,7 @@ export function createApp(opts: any = {}) {
     })
   const mcpClient =
     opts.mcpClient ??
-    (hasRealKey(config.coingeckoApiKey)
-      ? createCoinGeckoMcpClient({ url: config.coingeckoMcpUrl, apiKey: config.coingeckoApiKey })
-      : createDemoMcpClient())
+    createCoinGeckoMcpClient({url:hasRealKey(config.coingeckoApiKey)?config.coingeckoMcpUrl:'https://mcp.api.coingecko.com/mcp',apiKey:hasRealKey(config.coingeckoApiKey)?config.coingeckoApiKey:''})
   // Durable when DATA_DIR is set (Railway volume); otherwise memory only.
   const persistence = opts.persistence ?? createPersistence({ dataDir: config.dataDir })
   const store =
@@ -74,6 +71,7 @@ export function createApp(opts: any = {}) {
       // Payment is only "verified" when a real on-chain payment credited this account.
       verifyPayment: (wallet) => store.hasPaidAccess(wallet),
     })
+  const exportJobs=new Map<string,Promise<Buffer>>()
   const mcp = createMcpServer(pipeline)
   const prices = {
     pro: config.proPriceLamports ?? config.paymentPriceLamports ?? 10_000_000,
@@ -99,7 +97,7 @@ export function createApp(opts: any = {}) {
         return json(res, 200, {
           ok: true,
           dataMode: mcpClient.model ?? 'unknown',
-          llm: llm.enabled ? 'openrouter' : 'heuristic',
+          llm: llm.enabled ? 'openrouter' : 'unavailable',
           coingeckoKey: hasRealKey(config.coingeckoApiKey),
           freeLimit: FREE_LIMIT,
           paymentConfigured: Boolean(payments.destination),
@@ -165,7 +163,8 @@ export function createApp(opts: any = {}) {
 
       if (url.pathname === '/api/chat' && req.method === 'POST') {
         const body = await readJson(req)
-        const prompt = String(body.prompt ?? '').trim()
+        const prompt = typeof body.prompt==='string'?body.prompt.trim():''
+        if(prompt.length>2000)return json(res,400,{ok:false,kind:'invalid',errors:['Request is too long (maximum 2,000 characters).']})
         if (!prompt) return json(res, 400, { ok: false, kind: 'invalid', errors: ['prompt is required'] })
 
         const wallet = String(body.wallet ?? '').trim()
@@ -181,8 +180,6 @@ export function createApp(opts: any = {}) {
         const result = await pipeline.run({
           prompt,
           wallet,
-          chartType: body.chartType,
-          params: body.params,
           surface: 'web',
         })
         log.info('chat.result', {
@@ -194,110 +191,39 @@ export function createApp(opts: any = {}) {
           source: (result as any).dataSource ?? null,
         })
 
-        if (result.ok && result.kind === 'chart') {
-          const { export: media, ...rest } = result
-          return json(res, 200, {
-            ...rest,
-            exports: {
-              gif: `/api/charts/${result.chart.id}/export?format=gif`,
-              ...(media?.mp4 ? { mp4: `/api/charts/${result.chart.id}/export?format=mp4` } : {}),
-            },
-          })
-        }
-
-        const { export: _omit, ...safe } = result
-        return json(res, result.kind === 'invalid' ? 400 : 200, safe)
+        return json(res, result.kind==='invalid'?400:200, result)
       }
 
-      // Register a chart so /e/:id works before anyone presses Export.
-      // Demo charts live only in the browser, so the client posts the spec.
-      const registerMatch = url.pathname.match(/^\/api\/charts\/([^/]+)$/)
-      if (registerMatch && req.method === 'POST') {
-        const id = decodeURIComponent(registerMatch[1])
-        const chart = await readJson(req)
-        const existing = artifacts.get(id)
-        const attribution = pickAttribution(chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko')
-        const artifact = {
-          chart: { ...chart, id },
-          attribution,
-          gif: existing?.gif ?? renderGif(chart, attribution),
-          ...(existing?.mp4 ? { mp4: existing.mp4 } : {}),
-        }
-        artifacts.set(id, artifact)
-        return json(res, 200, {
-          ok: true,
-          id,
-          exports: { gif: `/api/charts/${id}/export?format=gif` },
-          embed: `/e/${id}`,
-          snippet: buildEmbedSnippet(id, {
-            base: config.publicBaseUrl,
-            source: chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko',
-          }),
-        })
+      // Only server-generated charts can be embedded/exported. Never accept a
+      // browser-supplied financial chart spec or overwrite a stored snapshot.
+      const registerMatch = url.pathname.match(/^\/api\/charts\/([a-z_]+-[a-f0-9]{24})$/)
+      if(registerMatch && req.method==='GET'){
+        const id=registerMatch[1],artifact=artifacts.get(id)
+        if(!artifact)return json(res,404,{ok:false,error:'Chart not found.'})
+        return json(res,200,{ok:true,id,snippet:buildEmbedSnippet(id,{base:config.publicBaseUrl,source:artifact.chart.sourceKind,height:artifact.chart.frames?520:440})})
       }
-
-      const exportMatch = url.pathname.match(/^\/api\/charts\/([^/]+)\/export$/)
-
-      // Demo charts live only in the browser, so they never hit the pipeline.
-      // Render their media on demand from the posted spec instead of 404ing.
-      if (exportMatch && req.method === 'POST') {
-        const id = decodeURIComponent(exportMatch[1])
-        const format = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'gif'
-        const chart = await readJson(req)
-        const attribution = pickAttribution(chart?.sourceKind === 'geckoterminal' ? 'geckoterminal' : 'coingecko')
-        const existing = artifacts.get(id)
-        const gif = existing?.gif ?? renderGif(chart, attribution)
-        let mp4: Buffer | null = existing?.mp4 ?? null
-        if (format === 'mp4' && !mp4) {
-          try {
-            mp4 = await renderMp4(chart, attribution)
-          } catch (err) {
-            return json(res, 503, { ok: false, error: err?.message ?? 'mp4 encoder unavailable' })
+      const exportMatch=url.pathname.match(/^\/api\/charts\/([a-z_]+-[a-f0-9]{24})\/export$/)
+      if(exportMatch && req.method==='GET'){
+        const id=exportMatch[1],artifact=artifacts.get(id)
+        if(!artifact)return json(res,404,{ok:false,error:'Chart not found.'})
+        const format=url.searchParams.get('format')??'gif'
+        if(!['gif','mp4'].includes(format))return json(res,400,{ok:false,error:'Unsupported export format.'})
+        let buf=artifact[format]
+        try{
+          if(!buf){
+            const key=`${id}:${format}`
+            if(!exportJobs.has(key)){
+              if(exportJobs.size>=3)return json(res,503,{ok:false,error:'Export service is busy. Try again shortly.'})
+              exportJobs.set(key,(async()=>{const chart=await resolveChartImagesForRaster(artifact.chart);const media=format==='mp4'?await renderMp4(chart,artifact.attribution):renderGif(chart,artifact.attribution);const current=artifacts.get(id)??artifact;artifacts.set(id,{...current,[format]:media});return media})().finally(()=>exportJobs.delete(key)))
+            }
+            buf=await exportJobs.get(key)
           }
-        }
-        artifacts.set(id, {
-          chart: { ...chart, id },
-          attribution,
-          gif,
-          ...(mp4 ? { mp4 } : {}),
-        })
-        const buf = format === 'mp4' ? mp4 : gif
-        res.writeHead(200, {
-          'content-type': format === 'mp4' ? 'video/mp4' : 'image/gif',
-          'content-disposition': `inline; filename="${id}.${format}"`,
-          'cache-control': 'public, max-age=300',
-          ...corsHeaders(),
-        })
+        }catch(err){log.warn('export.failed',{id,format,error:String(err)});return json(res,503,{ok:false,error:`${format.toUpperCase()} export failed. The chart is still available.`})}
+        res.writeHead(200,{'content-type':format==='mp4'?'video/mp4':'image/gif','content-disposition':`inline; filename="${id}.${format}"`,'cache-control':'public, max-age=300',...corsHeaders()})
         return res.end(buf)
       }
 
-      if (exportMatch && req.method === 'GET') {
-        const id = decodeURIComponent(exportMatch[1])
-        const artifact = artifacts.get(id)
-        if (!artifact) return json(res, 404, { ok: false, error: 'chart not found' })
-        const format = url.searchParams.get('format') === 'mp4' ? 'mp4' : 'gif'
-        let buf = format === 'mp4' ? artifact.mp4 : artifact.gif
-        if (!buf && artifact.chart) {
-          // Artifact registered for embedding but its media has not been built yet.
-          try {
-            buf = format === 'mp4' ? await renderMp4(artifact.chart, artifact.attribution) : renderGif(artifact.chart, artifact.attribution)
-          } catch (err) {
-            return json(res, 503, { ok: false, error: err?.message ?? `${format} encoder unavailable` })
-          }
-          artifact[format] = buf
-          artifacts.set(id, artifact)
-        }
-        if (!buf) return json(res, 404, { ok: false, error: `${format} export not available for this chart` })
-        res.writeHead(200, {
-          'content-type': format === 'mp4' ? 'video/mp4' : 'image/gif',
-          'content-disposition': `inline; filename="${artifact.chart.id}.${format}"`,
-          'cache-control': 'public, max-age=300',
-          ...corsHeaders(),
-        })
-        return res.end(buf)
-      }
-
-      const specMatch = url.pathname.match(/^\/api\/charts\/([^/]+)\/spec$/)
+      const specMatch = url.pathname.match(/^\/api\/charts\/([a-z_]+-[a-f0-9]{24})\/spec$/)
       if (specMatch && req.method === 'GET') {
         const id = decodeURIComponent(specMatch[1])
         const artifact = await pipeline.refreshArtifact(id)
@@ -309,15 +235,14 @@ export function createApp(opts: any = {}) {
           attribution: artifact.attribution,
           lastFetchedAt: artifact.refresh?.lastFetchedAt ?? null,
           refreshIntervalSec: 180,
+          stale: artifact.stale===true,
         })
       }
 
-      const embedMatch = url.pathname.match(/^\/e\/([^/]+)$/)
-      if (embedMatch && req.method === 'GET') {
-        const id = decodeURIComponent(embedMatch[1])
-        const artifact = await pipeline.refreshArtifact(id)
-        if (!artifact) return html(res, 404, '<h1>Chart not found</h1>')
-        return html(res, 200, embedHtml(artifact))
+      const embedMatch=url.pathname.match(/^\/e\/([a-z_]+-[a-f0-9]{24})$/)
+      if(embedMatch && req.method==='GET'){
+        if(!artifacts.get(embedMatch[1]))return html(res,404,'<h1>Chart not found</h1>')
+        return serveStatic('/',res)
       }
 
       if (url.pathname === '/mcp' && req.method === 'POST') {
@@ -335,7 +260,7 @@ export function createApp(opts: any = {}) {
       return serveStatic(url.pathname, res)
     } catch (err) {
       log.error('http.error', { method: req.method, path: url.pathname, error: err instanceof Error ? err : { message: String(err) } })
-      return json(res, 500, { ok: false, error: err?.message ?? 'internal error' })
+      return json(res, 500, { ok: false, error: 'Zimmer could not complete this request.' })
     }
   })
 
@@ -371,30 +296,8 @@ async function handleMcp(mcp: any, rpc: any, wallet: string) {
     }
     return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown method ${rpc.method}` } }
   } catch (err) {
-    return { jsonrpc: '2.0', id, error: { code: -32000, message: err?.message ?? 'error' } }
+    return { jsonrpc: '2.0', id, error: { code: -32000, message: 'Zimmer could not complete this request.' } }
   }
-}
-
-function embedHtml(artifact) {
-  const a = artifact.attribution
-  const powered =
-    a.source === 'geckoterminal'
-      ? '<span class="powered">Powered by GeckoTerminal</span>'
-      : `<img src="${a.logo.src}" alt="Powered by CoinGecko">`
-  const svg = renderChartSvg(artifact.chart, a, { width: 640, height: 360 })
-  const liveBadge = artifact.refresh
-    ? '<span class="live"><span class="dot"></span>Live Â· 180s</span>'
-    : ''
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="180">
-<title>${escapeHtml(artifact.chart.title)} Â· Zimmer</title>
-<style>body{margin:0;background:#fcfbfc;font-family:system-ui,sans-serif;color:#0e1116;display:flex;flex-direction:column;min-height:100vh}
-main{flex:1;display:grid;place-items:center;padding:12px}main svg{width:100%;max-width:720px;height:auto;border-radius:12px;border:1px solid #e7e6ec;display:block}
-footer{padding:8px 14px;border-top:1px solid #e7e6ec;background:#fff;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}footer a{color:#8a91a0;font-size:13px;text-decoration:none;display:inline-flex;gap:8px;align-items:center}
-footer a:hover{color:#0e1116}footer .zimmer{font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:1;color:#0e1116}footer img{height:38px;width:auto}footer .powered{font-size:13px;color:#8a91a0}
-.live{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#0f9f78;background:#e8f8f3;padding:3px 8px;border-radius:999px}.dot{width:6px;height:6px;border-radius:50%;background:#16c79a}</style></head>
-<body><main>${svg}</main>
-<footer><a href="${a.href}" target="_blank" rel="noreferrer noopener"><span class="zimmer">Zimmer</span><span>;</span>${powered}</a>${liveBadge}</footer>
-</body></html>`
 }
 
 /** Memory cache with a durable (DATA_DIR) backing store for finished charts. */
@@ -433,7 +336,7 @@ async function serveStatic(pathname, res) {
     } catch {
       return json(res, 404, {
         ok: false,
-        error: 'frontend build not found â€” run `npm run build` or use `npm run dev`',
+        error: 'frontend build not found — run `npm run build` or use `npm run dev`',
       })
     }
   }

@@ -65,6 +65,13 @@ function mcpServer({ rejectKey = false } = {}) {
       if (rpc.method === 'tools/call' && rpc.params?.name === 'execute') {
         seen.executed++
         const code = String(rpc.params?.arguments?.code ?? '')
+        const ids = [...code.matchAll(/ids:"([^"]+)"/g)].flatMap((m) => m[1].split(','))
+        const primary = ids[0] ?? 'solana'
+        const points = [
+          [1700000000000, 100],
+          [1700086400000, 111],
+          [1700172800000, 105],
+        ]
         const value = code.includes('holdersChart')
           ? {
               // Live shape: ISO date strings, not epoch ms.
@@ -73,13 +80,15 @@ function mcpServer({ rejectKey = false } = {}) {
                 ['2026-11-15T00:00:00.000Z', 12],
               ],
             }
-          : {
-              market_caps: [
-                [1700000000000, 100],
-                [1700086400000, 111],
-                [1700172800000, 105],
-              ],
-            }
+          : code.includes('series:out')
+            ? {
+                series: ids.map((id) => ({ id, name: id, symbol: id.slice(0, 5).toUpperCase(), image: '', points })),
+              }
+            : {
+                // Mirrors the snippet's return contract: points plus the confirmed coin.
+                points,
+                coin: { id: primary, name: primary },
+              }
         const text = JSON.stringify({ result: value })
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(
@@ -123,7 +132,7 @@ after(async () => {
 test('client initializes a session before calling tools', async () => {
   const before = ok.seen.initialized
   const client = createCoinGeckoMcpClient({ url: okBase, freeUrl: okBase })
-  const data = await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
+  const data = await client.call('get_coin_market_chart', { coinId: 'solana', metric: 'coin_market_cap', days: 30 })
   assert.equal(ok.seen.initialized - before, 1)
   assert.equal(ok.seen.missingSession, 0)
   assert.ok(ok.seen.executed >= 1)
@@ -133,7 +142,7 @@ test('client initializes a session before calling tools', async () => {
 
 test('client unwraps the execute result envelope', async () => {
   const client = createCoinGeckoMcpClient({ url: okBase, freeUrl: okBase })
-  const data = await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
+  const data = await client.call('get_coin_market_chart', { coinId: 'solana', metric: 'coin_market_cap', days: 30 })
   assert.equal(data.series.length, 3)
   assert.equal(data.xLabels.length, 3)
 })
@@ -147,14 +156,14 @@ test('token-holder history keeps ISO-date rows instead of dropping them', async 
   })
   assert.deepEqual(data.series, [10, 12])
   assert.equal(data.xLabels.length, 2)
-  assert.equal(data.xLabels[0], 'Nov 14')
+  assert.equal(data.xLabels[0], '2026-11-14 00:00 UTC')
 })
 
 test('session is reused across calls', async () => {
   const client = createCoinGeckoMcpClient({ url: okBase, freeUrl: okBase })
-  await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
+  await client.call('get_coin_market_chart', { coinId: 'solana', metric: 'coin_market_cap', days: 30 })
   const before = ok.seen.missingSession
-  await client.call('get_coins_market_chart', { coins: ['solana'], days: 7 })
+  await client.call('get_coins_market_chart', { coins: ['solana', 'ethereum'], metric: 'market_cap', days: 7 })
   assert.equal(ok.seen.missingSession, before)
 })
 
@@ -163,7 +172,7 @@ test('a key the Pro host rejects falls back to the public MCP host', async () =>
   const rejectedBefore = pro.seen.rejected
   const initializedBefore = ok.seen.initialized
   const client = createCoinGeckoMcpClient({ url: proBase, freeUrl: okBase, apiKey: 'CG-demo-plan-key' })
-  const data = await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
+  const data = await client.call('get_coin_market_chart', { coinId: 'solana', metric: 'coin_market_cap', days: 30 })
   assert.equal(pro.seen.rejected - rejectedBefore, 1, 'Pro host should be tried exactly once')
   assert.equal(ok.seen.initialized - initializedBefore, 1, 'public host should complete the handshake')
   assert.equal(data.series.length, 3)
@@ -171,8 +180,8 @@ test('a key the Pro host rejects falls back to the public MCP host', async () =>
 
 test('fallback is remembered, not retried on every call', async () => {
   const client = createCoinGeckoMcpClient({ url: proBase, freeUrl: okBase, apiKey: 'CG-demo-plan-key' })
-  await client.call('get_coin_market_chart', { coinId: 'solana', days: 30 })
+  await client.call('get_coin_market_chart', { coinId: 'solana', metric: 'coin_market_cap', days: 30 })
   const rejected = pro.seen.rejected
-  await client.call('get_coin_market_chart', { coinId: 'ethereum', days: 7 })
+  await client.call('get_coin_market_chart', { coinId: 'ethereum', metric: 'coin_market_cap', days: 7 })
   assert.equal(pro.seen.rejected, rejected)
 })

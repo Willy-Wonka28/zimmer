@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Infinite, Lock, Wallet } from 'iconoir-react'
 
@@ -6,15 +6,15 @@ import { ChartCard } from '../components/ChartCard'
 import { Wordmark } from '../components/Wordmark'
 import { Composer } from '../components/Composer'
 import { UsageRing } from '../components/UsageRing'
-import { respond, SEED_THREAD, type Message } from '../data/respond'
+import { type Message } from '../data/respond'
 import { quota, requestChart } from '../data/api'
 import type { ChartSpec } from '../data/charts'
 import type { WalletState } from '../wallet'
 
 const FREE_LIMIT = 10
 
-/** The thread survives navigation within the tab (demo and live alike). */
-const THREAD_KEY = 'zimmer.chat.thread.v1'
+/** The thread survives navigation within the tab. */
+const THREAD_KEY = 'zimmer.chat.thread.v2'
 
 function loadThread(): Message[] | null {
   if (typeof window === 'undefined') return null
@@ -46,7 +46,7 @@ type Props = {
 }
 
 export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }: Props) {
-  const [messages, setMessages] = useState<Message[]>(() => loadThread() ?? (state === 'empty' ? [] : SEED_THREAD))
+  const [messages, setMessages] = useState<Message[]>(() => loadThread() ?? [])
   const [left, setLeft] = useState(FREE_LIMIT)
   const [used, setUsed] = useState(0)
   const [credits, setCredits] = useState(0)
@@ -171,7 +171,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         if (typeof res.paymentCredits === 'number') setCredits(res.paymentCredits)
       } else {
         reply = {
-          text: res.text ?? res.caption ?? 'Here is your chart.',
+          text: res.text ?? res.caption ?? 'Zimmer could not complete the request.',
           chart: res.chart,
           decline: res.kind === 'decline',
         }
@@ -182,10 +182,9 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         if (typeof res.unlimited === 'boolean') setUnlimited(res.unlimited)
         if (typeof res.paymentCredits === 'number') setCredits(res.paymentCredits)
       }
-    } catch {
-      // Backend unreachable (e.g. running only the Vite app): local demo mirror.
-      const local = respond(prompt)
-      reply = { text: local.text, chart: local.chart, decline: local.decline }
+    } catch (err) {
+      reply = { text: err instanceof Error && err.message !== 'Failed to fetch' ? err.message : 'Zimmer is temporarily unavailable. Please try again.' }
+
     }
 
     streamText(id + 1, reply.text, () => {

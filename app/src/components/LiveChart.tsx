@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 
+import { packBubbles } from '../../../shared/bubble-layout'
 import type { ChartCandle, ChartSpec, SeriesColor } from '../data/charts'
 
 type Props = {
@@ -26,13 +27,13 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
   const band = chart.kind === 'bar' || chart.kind === 'bubble' || chart.kind === 'candlestick'
   const { min, max, ticks } = useMemo(() => scale(chart), [chart])
   const y = (v: number) => H - ((v - min) / (max - min)) * H
-  const x = (i: number) => (band ? ((i + 0.5) / n) * W : (i / Math.max(n - 1, 1)) * W)
+  const x = (i: number) => (!band && chart.timestamps?.length === n && n > 1 ? ((chart.timestamps[i] - chart.timestamps[0]) / (chart.timestamps[n-1] - chart.timestamps[0])) * W : band ? ((i + 0.5) / n) * W : (i / Math.max(n - 1, 1)) * W)
 
   const primary = chart.series[0]
   const last = primary.values[n - 1]
   const first = primary.values[0]
-  const change = chart.unit === 'pct' ? last : ((last - first) / first) * 100
-  const up = change >= 0
+  const change = first === 0 ? null : chart.unit === 'pct' ? last : ((last - first) / first) * 100
+  const up = (change ?? 0) >= 0
   const drawDur = reduce ? 0 : compact ? 0.7 : 0.95
 
   // Bar-chart race: step through time frames.
@@ -41,7 +42,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
     if (!frames || frames.length < 2 || reduce) return
     const timer = setInterval(() => {
       setFrameIndex((i) => (i + 1) % frames.length)
-    }, 1100)
+    }, Math.max(110, Math.min(700, 12000 / frames.length)))
     return () => clearInterval(timer)
   }, [frames, reduce, replayKey])
 
@@ -51,7 +52,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
     const r = boxRef.current?.getBoundingClientRect()
     if (!r) return
     const t = (e.clientX - r.left) / r.width
-    const i = band ? Math.floor(t * n) : Math.round(t * (n - 1))
+    const i = chart.timestamps && !band ? chart.timestamps.reduce((best,_,idx)=>Math.abs(x(idx)/W-t)<Math.abs(x(best)/W-t)?idx:best,0) : band ? Math.floor(t * n) : Math.round(t * (n - 1))
     setHover(Math.max(0, Math.min(n - 1, i)))
   }
 
@@ -62,6 +63,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="min-w-0">
           <p className={`font-semibold tracking-[-0.01em] text-ink ${compact ? 'text-[14px]' : 'text-[16px]'}`}>
+            {chart.image && <img src={chart.image} alt="" className="mr-2 inline-block h-6 w-6 rounded-full object-cover align-middle" />}
             {chart.title}
           </p>
           <p className="mt-0.5 text-[12px] text-faint">
@@ -70,7 +72,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
           </p>
         </div>
         <div className="text-right">
-          {raceFrame ? (
+          {chart.kind === 'bubble' ? <><p className="font-mono text-ink">{chart.bubbles?.length ?? 0} coins</p><p className="text-[11px] text-muted">{chart.window ?? '24h'} price change</p></> : raceFrame ? (
             <>
               <p className={`font-mono font-medium tabular-nums text-ink ${compact ? 'text-[15px]' : 'text-[18px]'}`}>
                 {format(raceFrame.items[0]?.value ?? 0, chart.unit)}
@@ -83,7 +85,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
                 {format(primary.values[shownIndex], chart.unit)}
               </p>
               <p className={`text-[11px] font-medium tabular-nums ${up ? 'text-teal' : 'text-down'}`}>
-                {hover === null ? `${up ? '+' : ''}${change.toFixed(1)}% over period` : chart.xLabels[shownIndex]}
+                {hover === null ? change === null ? 'Change unavailable' : `${up ? '+' : ''}${change.toFixed(1)}% over period` : chart.xLabels[shownIndex]}
               </p>
             </>
           )}
@@ -101,11 +103,11 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
           ref={boxRef}
           className="relative min-w-0 flex-1"
           style={{ height: H }}
-          onMouseMove={compact || frames ? undefined : onMove}
+          onMouseMove={compact || frames || chart.kind === 'bubble' ? undefined : onMove}
           onMouseLeave={() => setHover(null)}
         >
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
-            {!frames && ticks.map((t) => (
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio={chart.kind === 'bubble' ? 'xMidYMid meet' : 'none'} className="absolute inset-0 h-full w-full overflow-visible">
+            {!frames && chart.kind !== 'bubble' && ticks.map((t) => (
               <line
                 key={t}
                 x1={0}
@@ -145,31 +147,7 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
                   )
                 })}
 
-              {chart.kind === 'bubble' && chart.bubbles?.length ? (
-                <BubbleClusters chart={chart} H={H} reduce={!!reduce} />
-              ) : (
-                chart.kind === 'bubble' &&
-                primary.values.map((v, i) => {
-                  const maxV = Math.max(...primary.values, 1)
-                  const r = 5 + Math.sqrt(Math.max(v, 0) / maxV) * 24
-                  return (
-                    <motion.circle
-                      key={i}
-                      cx={x(i)}
-                      cy={y(v)}
-                      r={r}
-                      fill={colorVar(primary.color)}
-                      fillOpacity={hover === null || hover === i ? 0.75 : 0.3}
-                      stroke={colorVar(primary.color)}
-                      strokeWidth={1.5}
-                      initial={{ scale: reduce ? 1 : 0, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{ duration: reduce ? 0 : 0.5, delay: reduce ? 0 : Math.min(i * 0.03, 0.5), ease: EASE }}
-                      style={{ transformOrigin: `${x(i)}px ${y(v)}px`, transformBox: 'view-box' }}
-                    />
-                  )
-                })
-              )}
+              {chart.kind === 'bubble' && chart.bubbles?.length && <BubbleClusters chart={chart} H={H} reduce={!!reduce} />}
 
               {chart.kind === 'candlestick' && (
                 <Candles chart={chart} H={H} n={n} reduce={!!reduce} x={x} y={y} hover={hover} />
@@ -220,6 +198,12 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
                 style={{ left: `${(x(hover) / W) * 100}%`, top: y(s.values[hover]), background: colorVar(s.color) }}
               />
             ))}
+          {hover !== null && !frames && chart.kind !== 'bubble' && (
+            <div role="status" className="pointer-events-none absolute z-20 max-w-[240px] rounded-lg border border-line bg-white p-2 text-xs shadow-lg" style={{top:8,left:`${Math.min(64,Math.max(0,x(hover)/W*100))}%`}}>
+              <p className="font-semibold text-ink">{chart.xLabels[hover]}</p>
+              {chart.kind === 'candlestick' && chart.candles?.[hover] ? <div className="mt-1 space-y-0.5 font-mono">{(['o','h','l','c'] as const).map((key,i)=><p key={key}>{['Open','High','Low','Close'][i]}: {format(chart.candles![hover][key],chart.unit)}</p>)}{chart.candles[hover].v !== undefined && <p>Volume: {format(chart.candles[hover].v!,'usdCompact')}</p>}</div> : chart.series.map(s=><p key={s.label}>{s.label}: {format(s.values[hover],chart.unit)}</p>)}
+            </div>
+          )}
         </div>
 
         {!frames && chart.kind !== 'bubble' && (
@@ -237,13 +221,13 @@ export function LiveChart({ chart, compact = false, replayKey = 0 }: Props) {
         )}
       </div>
 
-      <div className={`flex justify-between font-mono text-faint ${compact ? 'mt-1.5 text-[10px]' : 'mt-2 text-[11px]'}`}>
+      {chart.kind === 'bubble' ? <p className="mt-2 text-xs text-muted">Size: {chart.bubbleMetric === 'volume' ? '24h volume' : 'market cap'} · colour: {chart.window ?? '24h'} price change</p> : <div className={`flex justify-between font-mono text-faint ${compact ? 'mt-1.5 text-[10px]' : 'mt-2 text-[11px]'}`}>
         <span>{raceFrame ? raceFrame.label : chart.xLabels[0]}</span>
         <span className="hidden sm:inline">
-          {frames ? 'market-cap race · animated' : chart.xLabels[Math.floor(n / 2)]}
+          {frames ? 'historical race · animated' : chart.xLabels[Math.floor(n / 2)]}
         </span>
         <span>{frames ? `${frames.length} frames` : chart.xLabels[n - 1]}</span>
-      </div>
+      </div>}
       {chart.series.length > 1 && !frames && (
         <div className={`flex flex-wrap gap-x-4 gap-y-1 ${compact ? 'mt-2' : 'mt-4'}`}>
           {chart.series.map((s) => (
@@ -272,6 +256,7 @@ function BarRace({
   H: number
   reduce: boolean
 }) {
+  const clipPrefix = useId().replace(/:/g,'')
   if (!frame) return null
   const maxValue = Math.max(...frames.flatMap((f) => f.items.map((i) => i.value)), 1)
   const items = frame.items.slice(0, 10)
@@ -285,7 +270,7 @@ function BarRace({
     <g>
       <defs>
         {items.map((item, idx) => (
-          <clipPath key={`clip-${item.label}`} id={`race-clip-${idx}`}>
+          <clipPath key={`clip-${item.label}`} id={`${clipPrefix}-race-clip-${idx}`}>
             <circle cx={radius + 2} cy={rowH * 0.5} r={radius} />
           </clipPath>
         ))}
@@ -302,6 +287,7 @@ function BarRace({
             animate={{ y: rank * rowH }}
             transition={{ duration: reduce ? 0 : 0.6, ease: EASE }}
           >
+            <title>{item.label} · {frame.label} · {format(item.value,unit)}</title>
             <rect x={0} y={rowH * 0.16} width={W} height={rowH * 0.68} rx={4} fill="var(--sunken)" opacity={0.35} />
             <circle cx={cx} cy={cy} r={radius} fill="var(--surface)" />
             {item.image ? (
@@ -311,7 +297,7 @@ function BarRace({
                 y={cy - radius}
                 width={radius * 2}
                 height={radius * 2}
-                clipPath={`url(#race-clip-${rank})`}
+                clipPath={`url(#${clipPrefix}-race-clip-${rank})`}
                 preserveAspectRatio="xMidYMid slice"
               />
             ) : (
@@ -349,60 +335,20 @@ function BarRace({
 }
 
 function BubbleClusters({ chart, H, reduce }: { chart: ChartSpec; H: number; reduce: boolean }) {
-  const bubbles = chart.bubbles ?? []
-  const xs = bubbles.map((b) => b.x)
-  const xMin = Math.min(...xs, -1)
-  const xMax = Math.max(...xs, 1)
-  const maxY = Math.max(...bubbles.map((b) => b.y), 1)
-  const maxR = Math.max(...bubbles.map((b) => b.r), 1)
-  const pad = 30
-  const bx = (v: number) => pad + ((v - xMin) / (xMax - xMin || 1)) * (W - pad * 2)
-  const by = (v: number) => H - 18 - (v / maxY) * (H - 48)
-  const br = (v: number) => 5 + Math.sqrt(Math.max(v, 0) / maxR) * 24
-  const zero = bx(0)
-
-  return (
-    <g>
-      <line x1={pad} x2={W - pad} y1={H - 18} y2={H - 18} stroke="var(--line-strong)" vectorEffect="non-scaling-stroke" />
-      <line x1={zero} x2={zero} y1={10} y2={H - 18} stroke="var(--line-strong)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
-      <text x={W - pad} y={H - 4} textAnchor="end" fontSize={10.5} fill="var(--faint)">
-        24h change →
-      </text>
-      <text x={pad} y={12} fontSize={10.5} fill="var(--faint)">
-        volume ↑
-      </text>
-      {bubbles.map((b, i) => (
-        <motion.g
-          key={`${b.label}-${i}`}
-          initial={{ opacity: 0, scale: reduce ? 1 : 0.6 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: reduce ? 0 : 0.45, delay: reduce ? 0 : Math.min(i * 0.03, 0.45), ease: EASE }}
-          style={{ transformOrigin: `${bx(b.x)}px ${by(b.y)}px`, transformBox: 'view-box' }}
-        >
-          <circle
-            cx={bx(b.x)}
-            cy={by(b.y)}
-            r={br(b.r)}
-            fill={colorVar(b.color)}
-            fillOpacity={0.24}
-            stroke={colorVar(b.color)}
-            strokeWidth={1.4}
-          />
-          <text
-            x={bx(b.x)}
-            y={by(b.y) + 3}
-            textAnchor="middle"
-            fontSize={br(b.r) > 16 ? 10 : 8.5}
-            fontWeight={600}
-            fill="var(--ink)"
-            opacity={0.9}
-          >
-            {b.label}
-          </text>
-        </motion.g>
-      ))}
-    </g>
-  )
+  const bubbles=chart.bubbles??[]
+  const prefix=useId().replace(/:/g,'')
+  const packed=useMemo(()=>packBubbles(bubbles.map(b=>b.r),W,H),[bubbles,H])
+  return <g>{packed.map(({x,y,r,i})=>{
+    const b=bubbles[i],c=b.x>=0?'var(--up)':'var(--down)',logoR=r*.25,logoY=y-r*.42,fs=Math.min(15,r*.28)
+    return <motion.g key={`${b.label}-${i}`} initial={{opacity:0,scale:reduce?1:.65}} animate={{opacity:1,scale:1}} transition={{duration:reduce?0:.4,delay:reduce?0:i*.035,ease:EASE}} style={{transformOrigin:`${x}px ${y}px`,transformBox:'view-box'}}>
+      <title>{b.label}: {b.x>=0?'+':''}{b.x.toFixed(2)}% ({chart.window??'24h'}) · {format(b.r,'usdCompact')}</title>
+      <circle cx={x} cy={y} r={r} fill={c} fillOpacity={.13} stroke={c} strokeWidth={1.6}/>
+      <defs><clipPath id={`${prefix}-bubble-${i}`}><circle cx={x} cy={logoY} r={logoR}/></clipPath></defs>
+      {b.image && <image href={b.image} x={x-logoR} y={logoY-logoR} width={logoR*2} height={logoR*2} clipPath={`url(#${prefix}-bubble-${i})`} preserveAspectRatio="xMidYMid slice"/>}
+      <text x={x} y={y+r*.14} textAnchor="middle" fontSize={Math.min(fs,r*2/Math.max(b.label.length,4)*1.45)} fontWeight={700} fill="var(--ink)">{b.label}</text>
+      <text x={x} y={y+r*.48} textAnchor="middle" fontSize={fs} fontWeight={600} fill={c}>{b.x>=0?'+':''}{b.x.toFixed(1)}%</text>
+    </motion.g>
+  })}</g>
 }
 
 function Candles({

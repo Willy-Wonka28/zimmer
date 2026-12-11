@@ -23,7 +23,7 @@ test('embed snippet is valid iframe HTML', () => {
   assert.match(html, /<\/iframe>$/)
   assert.match(html, /src="https:\/\/zimmer\.chat\/e\/sol-jup-30d"/)
   assert.match(html, /width="640"/)
-  assert.match(html, /height="360"/)
+  assert.match(html, /height="440"/)
   assert.equal(assertIframeOnly(html), true)
 })
 

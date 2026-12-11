@@ -25,7 +25,8 @@ const GIF_FRAMES = 20
 /** @param {any} chart full chart spec (falls back to `{ values }` for tests) */
 export function renderGif(chart: any = {}, attribution?: any, opts: { width?: number; frames?: number; fps?: number } = {}) {
   const width = opts.width ?? GIF_WIDTH
-  const frames = opts.frames ?? GIF_FRAMES
+  const race = chart?.kind === 'bar' && Array.isArray(chart?.frames) && chart.frames.length > 1
+  const frames = opts.frames ?? (race ? 60 : GIF_FRAMES)
   const fps = opts.fps ?? GIF_FPS
   const delay = Math.round(1000 / fps)
 
@@ -36,12 +37,11 @@ export function renderGif(chart: any = {}, attribution?: any, opts: { width?: nu
   const finalPixels = composeReveal(background, series, 1)
   // A bar race changes its artwork each frame; a wipe would show only the last
   // frame. Step through the race frames instead.
-  const race = chart?.kind === 'bar' && Array.isArray(chart?.frames) && chart.frames.length > 1
   const palette = quantize(finalPixels, 256, { format: 'rgb565' })
   const gif = GIFEncoder()
 
   for (let i = 0; i < frames; i++) {
-    const t = i / (frames - 1)
+    const t = i / Math.max(1,frames - 1)
     // Hold the finished chart for the last ~15% of the clip.
     const reveal = Math.min(1, t / 0.85)
     let pixels: Uint8Array
@@ -49,10 +49,10 @@ export function renderGif(chart: any = {}, attribution?: any, opts: { width?: nu
       pixels = finalPixels
     } else if (race) {
       const stepped = rasterizeSvg(
-        renderChartSvg(chart, attribution, { layer: 'series', progress: easeOutCubic(reveal) }),
+        renderChartSvg(chart, attribution, { layer: 'full', progress: reveal }),
         width,
       )
-      pixels = composeOverlay(background, stepped)
+      pixels = stepped.pixels
     } else {
       pixels = composeReveal(background, series, easeOutCubic(reveal))
     }

@@ -1,31 +1,37 @@
-﻿import { after, before, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../server/http.ts'
 import { zimmerToolDefinitions } from '../server/mcp/tools.ts'
+import { createFakeMcp, promptPlanner } from './support/fakes.ts'
 
-let server
-let base
+let server: any
+let base = ''
 
 before(async () => {
-  const config = {
-    port: 0,
-    coingeckoApiKey: '',
-    coingeckoMcpUrl: 'http://localhost:1/mcp',
-    openrouterApiKey: '',
-    openrouterModel: 'test-model',
-    publicBaseUrl: 'http://localhost:8787',
-    solanaRpcUrl: 'http://localhost:1',
-    treasuryAddress: '',
-  }
-  const app = createApp({ config })
+  const app = createApp({
+    config: {
+      port: 0,
+      coingeckoApiKey: '',
+      coingeckoMcpUrl: 'http://localhost:1/mcp',
+      openrouterApiKey: '',
+      openrouterApiKeys: [],
+      openrouterModel: 'test-model',
+      publicBaseUrl: 'http://localhost:8787',
+      solanaRpcUrl: 'http://localhost:1',
+      paymentWalletAddress: '',
+      dataDir: '',
+    },
+    mcpClient: createFakeMcp(),
+    llm: promptPlanner(),
+  })
   server = app.server
-  await new Promise((resolve) => server.listen(0, resolve))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${server.address().port}`
 })
 
-after(() => new Promise((resolve) => server.close(resolve)))
+after(() => new Promise<void>((resolve) => server.close(() => resolve())))
 
-async function chat(prompt, wallet, extra = {}) {
+async function chat(prompt: string, wallet: string, extra: any = {}) {
   const res = await fetch(`${base}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -34,28 +40,30 @@ async function chat(prompt, wallet, extra = {}) {
   return { status: res.status, body: (await res.json()) as any }
 }
 
-test('health reports demo data mode when no key is set', async () => {
+test('health reports the live public MCP and planner modes', async () => {
   const res = await fetch(`${base}/api/health`)
   const body: any = await res.json()
   assert.equal(body.ok, true)
-  assert.equal(body.dataMode, 'demo')
+  assert.equal(body.dataMode, 'fake-mcp')
+  assert.equal(body.llm, 'openrouter')
   assert.equal(body.coingeckoKey, false)
+  assert.equal(body.freeLimit, 10)
 })
 
-test('POST /api/chat returns a wired chart with exports + attribution + embed', async () => {
-  const { status, body } = await chat('Solana DEX volume over the last 30 days', 'http-wallet-1')
+test('POST /api/chat returns a chart with exports, embed and attribution', async () => {
+  const { status, body } = await chat('Solana market cap over the last 30 days', 'http-wallet-1')
   assert.equal(status, 200)
   assert.equal(body.kind, 'chart')
   assert.ok(body.chart.series[0].values.length > 1)
   assert.equal(body.chart.sourceKind, 'coingecko')
-  assert.equal(body.attribution.text, 'Zimmer; Powered by CoinGecko')
+  assert.equal(body.attribution.text, 'Zimmer; Powered by CoinGecko API')
   assert.match(body.embed, /<iframe/)
   assert.match(body.exports.gif, /\/api\/charts\/.+\/export\?format=gif$/)
   assert.equal(body.remaining, 9)
 })
 
 test('GET export serves a typed GIF and MP4', async () => {
-  const { body } = await chat('Solana DEX volume over the last 30 days', 'http-wallet-2')
+  const { body } = await chat('Solana market cap over the last 30 days', 'http-wallet-2')
   const gif = await fetch(`${base}${body.exports.gif}`)
   assert.equal(gif.headers.get('content-type'), 'image/gif')
   const gifBuf = Buffer.from(await gif.arrayBuffer())
@@ -67,19 +75,17 @@ test('GET export serves a typed GIF and MP4', async () => {
   assert.equal(mp4Buf.toString('ascii', 4, 8), 'ftyp')
 })
 
-test('candlestick request uses GeckoTerminal attribution', async () => {
-  const { body } = await chat('Show SOL/USDC pool candles, 1h', 'http-wallet-3')
-  assert.equal(body.kind, 'chart')
-  assert.equal(body.chart.kind, 'candlestick')
-  assert.equal(body.attribution.source, 'geckoterminal')
-  assert.equal(body.attribution.text, 'Zimmer; Powered by GeckoTerminal')
-})
+test('candlestick requests use on-chain attribution and bubbles use market attribution', async () => {
+  const candle = await chat('Show SOL/USDC pool candles, 1h', 'http-wallet-3')
+  assert.equal(candle.body.kind, 'chart')
+  assert.equal(candle.body.chart.kind, 'candlestick')
+  assert.equal(candle.body.attribution.source, 'geckoterminal')
+  assert.equal(candle.body.attribution.text, 'Zimmer; On-chain data provided by CoinGecko API')
 
-test('bubble request is also on-chain (second Solana GeckoTerminal chart type)', async () => {
-  const { body } = await chat('Bubble chart of Solana movers this week', 'http-wallet-4')
-  assert.equal(body.kind, 'chart')
-  assert.equal(body.chart.kind, 'bubble')
-  assert.equal(body.attribution.source, 'geckoterminal')
+  const bubble = await chat('Bubble chart of Solana movers this week', 'http-wallet-4')
+  assert.equal(bubble.body.kind, 'chart')
+  assert.equal(bubble.body.chart.kind, 'bubble')
+  assert.equal(bubble.body.attribution.source, 'coingecko')
 })
 
 test('chat requires a wallet identity', async () => {
@@ -141,8 +147,7 @@ test('MCP tools/call returns only an artifact reference', async () => {
         name: 'generate_chart',
         arguments: {
           chart_type: 'line',
-          params: { metric: 'solana_market_cap', days: 30 },
-          prompt: 'Solana market cap, last 30 days',
+          params: { coinId: 'solana', metric: 'coin_market_cap', days: 30 },
         },
       },
     }),
@@ -162,13 +167,18 @@ test('payment info reports configured=false when no address is set', async () =>
   assert.equal(body.priceLamports, 10_000_000)
 })
 
-test('embed page is valid HTML and iframe-ready', async () => {
-  const { body } = await chat('Solana DEX volume over the last 30 days', 'http-wallet-embed')
+test('the spec endpoint serves the stored chart and iframe snippet is available', async () => {
+  const { body } = await chat('Solana market cap over the last 30 days', 'http-wallet-embed')
   const id = body.chart.id
-  const res = await fetch(`${base}/e/${id}`)
-  assert.equal(res.status, 200)
-  const html = await res.text()
-  assert.match(html, /<!doctype html>/i)
-  assert.match(html, /Powered by (CoinGecko|GeckoTerminal)/)
-  assert.equal(/<script/i.test(html), false)
+  const specRes = await fetch(`${base}/api/charts/${id}/spec`)
+  const spec: any = await specRes.json()
+  assert.equal(specRes.status, 200)
+  assert.equal(spec.ok, true)
+  assert.equal(spec.refreshIntervalSec, 180)
+  assert.equal(spec.chart.id, id)
+
+  const snippetRes = await fetch(`${base}/api/charts/${id}`)
+  const snippet: any = await snippetRes.json()
+  assert.equal(snippetRes.status, 200)
+  assert.match(snippet.snippet, /<iframe/)
 })

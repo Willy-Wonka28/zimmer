@@ -1,4 +1,4 @@
-﻿import type { ChartSpec } from './charts'
+import type { ChartSpec } from './charts'
 
 export type Attribution = {
   source: 'coingecko' | 'geckoterminal'
@@ -9,8 +9,10 @@ export type Attribution = {
 
 export type ChatResponse = {
   ok: boolean
-  kind: 'chart' | 'decline' | 'limit' | 'invalid'
+  kind: 'chart' | 'decline' | 'limit' | 'invalid' | 'error'
   text?: string
+  error?: string
+  code?: string
   caption?: string
   chart?: ChartSpec
   attribution?: Attribution
@@ -61,7 +63,7 @@ export async function requestChart(prompt: string, wallet: string): Promise<Chat
   })
   const body = (await res.json()) as ChatResponse
   if (!res.ok && body.kind !== 'invalid' && body.kind !== 'limit') {
-    throw new Error(body.text || `request failed (${res.status})`)
+    throw new Error(body.text || body.error || 'Zimmer is temporarily unavailable.')
   }
   return body
 }

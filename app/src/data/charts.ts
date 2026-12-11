@@ -1,14 +1,19 @@
-export type SeriesColor = 'blue' | 'violet' | 'pink' | 'teal'
+export type SeriesColor = 'blue' | 'violet' | 'pink' | 'teal' | 'indigo' | 'orange' | 'cyan' | 'up' | 'down'
 export type SourceKind = 'coingecko' | 'geckoterminal'
 
 export type ChartSeries = { label: string; color: SeriesColor; image?: string; values: number[] }
-export type ChartCandle = { t: number; o: number; h: number; l: number; c: number; v: number }
-export type ChartBubble = { label: string; x: number; y: number; r: number; color: SeriesColor }
+export type ChartCandle = { t: number; o: number; h: number; l: number; c: number; v?: number }
+export type ChartBubble = { label: string; x: number; y: number; r: number; color: SeriesColor; image?: string }
 export type ChartRaceFrame = { label: string; items: { label: string; value: number; color: SeriesColor; image?: string }[] }
 
 export type ChartSpec = {
   id: string
   title: string
+  image?: string
+  caption?: string
+  timestamps?: number[]
+  window?: string
+  bubbleMetric?: string
   source: string
   sourceKind: SourceKind
   kind: 'line' | 'area' | 'bar' | 'bubble' | 'candlestick'
@@ -22,7 +27,7 @@ export type ChartSpec = {
   /** Bar-chart race frames, one per time step. */
   frames?: ChartRaceFrame[]
   insight?: {
-    deltaPct: number
+    deltaPct: number | null
     direction: string
     extreme: number
     sharpMove: boolean
@@ -59,23 +64,6 @@ export function dayLabels(n: number, endDay = 14, month = 'Jun'): string[] {
     out.push(d > 0 ? `${month} ${d}` : `May ${31 + d}`)
   }
   return out
-}
-
-export function hourLabels(n: number): string[] {
-  return Array.from({ length: n }, (_, i) => `${String(i).padStart(2, '0')}:00`)
-}
-
-export const TOKENS: Record<
-  string,
-  { name: string; price: number; vol: number; seed: number; color: SeriesColor; volume: number }
-> = {
-  SOL: { name: 'Solana', price: 146.2, vol: 0.035, seed: 11, color: 'violet', volume: 2.9e9 },
-  BTC: { name: 'Bitcoin', price: 66850, vol: 0.02, seed: 7, color: 'blue', volume: 24e9 },
-  ETH: { name: 'Ethereum', price: 3480, vol: 0.025, seed: 23, color: 'blue', volume: 12e9 },
-  JUP: { name: 'Jupiter', price: 0.94, vol: 0.05, seed: 31, color: 'teal', volume: 140e6 },
-  USDC: { name: 'USD Coin', price: 1, vol: 0.001, seed: 47, color: 'pink', volume: 310e6 },
-  WIF: { name: 'dogwifhat', price: 2.41, vol: 0.065, seed: 59, color: 'teal', volume: 420e6 },
-  JTO: { name: 'Jito', price: 2.87, vol: 0.05, seed: 73, color: 'pink', volume: 60e6 },
 }
 
 export const HERO_CHART: ChartSpec = {
