@@ -28,7 +28,7 @@ function deps(overrides = {}) {
 test('website front door returns chart + exports + embed + attribution', async () => {
   const { d, calls } = deps()
   const pipeline = createPipeline(d)
-  const r = await pipeline.run({ prompt: 'Solana DEX volume over the last 30 days', wallet: 'w1', surface: 'web' })
+  const r: any = await pipeline.run({ prompt: 'Solana DEX volume over the last 30 days', wallet: 'w1', surface: 'web' })
 
   assert.equal(r.ok, true)
   assert.equal(r.kind, 'chart')
@@ -48,7 +48,7 @@ test('website front door returns chart + exports + embed + attribution', async (
 test('candlestick uses GeckoTerminal tool and attribution', async () => {
   const { d, calls } = deps()
   const pipeline = createPipeline(d)
-  const r = await pipeline.run({
+  const r: any = await pipeline.run({
     prompt: 'SOL/USDC pool candles 1h',
     wallet: 'w2',
     chartType: 'candlestick',
@@ -78,13 +78,15 @@ test('the two reported prompts map to the right live tools and params', async ()
   assert.deepEqual([...compare.calls[0].params.coins].sort(), ['ethereum', 'solana'])
 })
 
-test('decline is a normal chat message, not an error', async () => {
+test('decline is a normal chat message, not an error, and it still consumes quota', async () => {
   const { d } = deps()
   const pipeline = createPipeline(d)
-  const r = await pipeline.run({ prompt: 'Write me a poem', wallet: 'w3' })
+  const r: any = await pipeline.run({ prompt: 'Write me a poem', wallet: 'w3' })
   assert.equal(r.ok, true)
   assert.equal(r.kind, 'decline')
   assert.ok(r.text.length > 0)
+  assert.equal(r.remaining, 9)
+  assert.equal(d.store.get('w3').generationsUsed, 1)
 })
 
 test('invalid params never reach the data layer', async () => {
@@ -105,7 +107,7 @@ test('limit gate: eleventh generation with neither key nor payment is rejected',
   const { d } = deps()
   d.store = createAccountStore({ w5: { wallet: 'w5', generationsUsed: 10 } })
   const pipeline = createPipeline(d)
-  const r = await pipeline.run({ prompt: 'SOL price', wallet: 'w5' })
+  const r: any = await pipeline.run({ prompt: 'SOL price', wallet: 'w5' })
   assert.equal(r.ok, false)
   assert.equal(r.kind, 'limit')
   assert.equal(r.quota.showPaymentModal, true)
@@ -116,7 +118,7 @@ test('limit gate: verified payment continues', async () => {
   d.store = createAccountStore({ w6: { wallet: 'w6', generationsUsed: 10 } })
   d.verifyPayment = () => true
   const pipeline = createPipeline(d)
-  const r = await pipeline.run({ prompt: 'SOL price', wallet: 'w6' })
+  const r: any = await pipeline.run({ prompt: 'SOL price', wallet: 'w6' })
   assert.equal(r.ok, true)
   assert.equal(r.quota.decision, 'zimmer-paid')
 })
@@ -160,3 +162,5 @@ test('MCP artifacts land in the shared store and resolve like web exports', asyn
   assert.match(artifact.exports.gif, /format=gif$/)
   assert.match(artifact.exports.mp4, /format=mp4$/)
 })
+
+

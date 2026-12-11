@@ -1,15 +1,14 @@
-/**
+﻿/**
  * Paid chart packs. Prices are configured in lamports (SOL) and surfaced to the
- * browser so the Pricing page, the payment modal, and the on-chain amount all
- * describe the same purchase.
+ * API/UI as exact SOL amounts. No USD equivalence is claimed.
  *
  *   pro -> 30 chart credits
  *   flo -> unlimited charts for this account
  */
 
 export const PLAN_DEFS = {
-  pro: { id: 'pro', label: 'Pro', priceUsd: 1, charts: 30, unlimited: false },
-  flo: { id: 'flo', label: 'Flo', priceUsd: 5, charts: null, unlimited: true },
+  pro: { id: 'pro', label: 'Pro', charts: 30, unlimited: false },
+  flo: { id: 'flo', label: 'Flo', charts: null, unlimited: true },
 } as const
 
 export type PlanId = keyof typeof PLAN_DEFS
@@ -24,7 +23,7 @@ export function lamportsToSol(lamports: number) {
 }
 
 /**
- * Public plan list used by `/api/payments/info` and both paid UI surfaces.
+ * Public plan list used by `/api/payments/info`.
  * `priceLamports` is the exact amount the verifier requires for that plan.
  */
 export function paymentPlans(prices: Partial<Record<PlanId, number>>) {
@@ -34,7 +33,6 @@ export function paymentPlans(prices: Partial<Record<PlanId, number>>) {
     return {
       id,
       label: def.label,
-      priceUsd: def.priceUsd,
       charts: def.charts,
       unlimited: def.unlimited,
       priceLamports,
@@ -42,3 +40,4 @@ export function paymentPlans(prices: Partial<Record<PlanId, number>>) {
     }
   })
 }
+
