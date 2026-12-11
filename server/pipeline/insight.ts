@@ -16,7 +16,7 @@ export function computeInsight(series) {
   const first = series[0]
   const last = series[series.length - 1]
   const delta = last - first
-  const deltaPct = first === 0 ? 0 : (delta / first) * 100
+  const deltaPct = first === 0 ? null : (delta / first) * 100
 
   let max = series[0]
   let maxIndex = 0
@@ -46,8 +46,8 @@ export function computeInsight(series) {
     first,
     last,
     delta,
-    deltaPct: round(deltaPct, 2),
-    direction: deltaPct >= 0 ? 'up' : 'down',
+    deltaPct: deltaPct === null ? null : round(deltaPct, 2),
+    direction: delta > 0 ? 'up' : delta < 0 ? 'down' : 'unchanged',
     extreme,
     extremeIndex,
     extremeDirection: direction,
@@ -55,7 +55,7 @@ export function computeInsight(series) {
     stdev: round(stdev, 4),
     zScore: round(zScore, 2),
     /** Sharp move flag: candlestick path passes only this boolean to the LLM. */
-    sharpMove: Math.abs(deltaPct) >= 10 || Math.abs(zScore) >= 2,
+    sharpMove: (deltaPct !== null && Math.abs(deltaPct) >= 10) || Math.abs(zScore) >= 2,
   }
 }
 

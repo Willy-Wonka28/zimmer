@@ -42,7 +42,7 @@ export function createMcpServer(pipeline: any) {
       if (!result.ok) {
         return {
           content: [{ type: 'text', text: JSON.stringify(result) }],
-          isError: result.kind === 'invalid',
+          isError: result.kind !== 'limit',
         }
       }
       if (result.kind === 'decline') {

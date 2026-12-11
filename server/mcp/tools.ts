@@ -11,7 +11,7 @@
 import { CHART_TYPES, chartParamsJsonSchema } from './chart-schema.ts'
 
 const COIN_IDS =
-  'Solana coin/network ids as accepted by CoinGecko (e.g. "solana", "jupiter-exchange-solana", "dogwifcoin").'
+  'Coin/network ids as accepted by CoinGecko (e.g. "solana", "jupiter-exchange-solana", "dogwifcoin").'
 
 /** Canonical tool definitions (JSON-Schema function-calling format). */
 export function zimmerToolDefinitions() {
@@ -28,8 +28,7 @@ export function zimmerToolDefinitions() {
             type: 'string',
             enum: [...CHART_TYPES],
             description:
-              'bar_race = Solana memecoin market-cap history; bubble = current Solana coin state over 7d; ' +
-              'line = a Solana ecosystem metric over time; candlestick = GeckoTerminal pool OHLCV.',
+              'bar_race = historical multi-coin race; bubble = current coin snapshot with price change; line = historical metric; candlestick = coin OHLC or explicit pool OHLCV.',
           },
           params: chartParamsJsonSchema(),
           title: { type: 'string', description: 'Optional human-readable chart title.' },
@@ -56,7 +55,7 @@ export function zimmerToolDefinitions() {
   ]
 }
 
-/** Tool name list used by the intent gate. */
+/** Tool name list used by the planner and MCP surfaces. */
 export function zimmerToolNames() {
   return zimmerToolDefinitions().map((t) => t.name)
 }

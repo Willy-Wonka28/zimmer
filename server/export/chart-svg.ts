@@ -6,12 +6,38 @@
  * colours, axes, legend and attribution so both media formats stay on-brand.
  */
 
+import { packBubbles } from '../../shared/bubble-layout.ts'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+
 const W = 1280
 const H = 720
 const PAD = { left: 86, right: 84, top: 152, bottom: 110 }
 
+// Raster exports (GIF/MP4) are flattened by resvg, which does not decode
+// AVIF — so the official CoinGecko API lockup is pre-converted to PNG once
+// and embedded as a data URI here. The website keeps using the SVG source
+// directly via a normal <img> tag; this cached copy exists only for in-SVG use.
+const logoDataUris = new Map<string, string | null>()
+function getLogoDataUri(filename: string): string | null {
+  if (logoDataUris.has(filename)) return logoDataUris.get(filename) ?? null
+  try {
+    const buf = readFileSync(join(__dirname, '..', 'assets', filename))
+    const uri = `data:image/png;base64,${buf.toString('base64')}`
+    logoDataUris.set(filename, uri)
+    return uri
+  } catch {
+    logoDataUris.set(filename, null)
+    return null
+  }
+}
+
 const COLORS: Record<string, string> = {
   blue: '#3554f5',
+  indigo: '#4338ca', orange: '#b45309', cyan: '#0e7490',
   violet: '#7c4dff',
   pink: '#e8488a',
   teal: '#16c79a',
@@ -27,6 +53,11 @@ const COLORS: Record<string, string> = {
 
 export type ChartLike = {
   id?: string
+  image?: string
+  caption?: string
+  timestamps?: number[]
+  window?: string
+  bubbleMetric?: string
   title?: string
   source?: string
   sourceKind?: string
@@ -35,13 +66,19 @@ export type ChartLike = {
   xLabels?: string[]
   series?: Array<{ label?: string; color?: string; values?: number[] }>
   candles?: Array<{ t?: number; o: number; h: number; l: number; c: number; v?: number }>
-  bubbles?: Array<{ label?: string; x: number; y: number; r: number; color?: string }>
+  bubbles?: Array<{ label?: string; x: number; y: number; r: number; color?: string; image?: string }>
   frames?: Array<{ label?: string; items?: Array<{ label?: string; value: number; color?: string; image?: string }> }>
-  insight?: { deltaPct?: number; sharpMove?: boolean; maxCandleMovePct?: number }
+  insight?: { deltaPct?: number | null; sharpMove?: boolean; maxCandleMovePct?: number; sharpMoveIndex?: number }
   values?: number[]
 }
 
-export type AttributionLike = { text?: string; source?: string }
+export type AttributionLike = {
+  text?: string
+  prefix?: string
+  source?: string
+  style?: 'logo' | 'text'
+  logo?: { src: string; alt: string; width: number; height: number } | null
+}
 
 export type FrameOptions = {
   /** 0 = nothing drawn, 1 = complete chart. */
@@ -87,16 +124,16 @@ export function renderChartSvg(chart: ChartLike = {}, attribution?: AttributionL
   const up = change >= 0
   const isRace = c.kind === 'bar' && (c.frames?.length ?? 0) > 1
   const bubbles = c.bubbles ?? []
-  const finalFrame = isRace ? c.frames![c.frames!.length - 1] : null
+  const finalFrame = isRace ? c.frames![Math.min(c.frames!.length-1,Math.floor(progress*c.frames!.length))] : null
   const leader = finalFrame?.items?.[0]
   // For a multi-series % comparison the headline is the primary's change;
   // the second line names the other series instead of repeating the same %.
   const secondary = c.series[1]
   const secondaryLast = secondary?.values?.[(secondary.values?.length ?? 0) - 1]
   const secondaryLine = c.kind === 'bubble'
-    ? '24h change vs volume'
+    ? `${c.window ?? '24h'} price change · ${c.bubbleMetric === 'volume' ? 'volume' : 'market cap'}`
     : isRace
-      ? `${leader?.label ?? 'Leader'} leads`
+      ? `${leader?.label ?? 'Leader'} · ${finalFrame?.label ?? ''}`
       : c.unit === 'pct' && Number.isFinite(secondaryLast)
         ? `${secondary?.label || 'Series'} ${secondaryLast! >= 0 ? '+' : ''}${secondaryLast!.toFixed(1)}%`
         : `${up ? '+' : ''}${change.toFixed(1)}% over period`
@@ -120,9 +157,10 @@ export function renderChartSvg(chart: ChartLike = {}, attribution?: AttributionL
   parts.push(`<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="26" fill="${COLORS.bg}" stroke="${COLORS.line}"/>`)
 
   // Header.
+  if(c.image) parts.push(`<defs><clipPath id="title-logo"><circle cx="${x0+18}" cy="54" r="18"/></clipPath></defs><image href="${esc(c.image)}" x="${x0}" y="36" width="36" height="36" clip-path="url(#title-logo)"/>`)
   parts.push(
-    `<text x="${x0}" y="66" font-family="${font}" font-size="31" font-weight="700" letter-spacing="-0.7" fill="${COLORS.ink}">${esc(
-      c.title || 'Zimmer chart',
+    `<text x="${x0+(c.image?48:0)}" y="66" font-family="${font}" font-size="31" font-weight="700" letter-spacing="-0.7" fill="${COLORS.ink}">${esc(
+      (c.title || 'Zimmer chart').slice(0,54),
     )}</text>`,
   )
   parts.push(
@@ -138,6 +176,25 @@ export function renderChartSvg(chart: ChartLike = {}, attribution?: AttributionL
       secondaryUp ? COLORS.up : COLORS.down
     }">${esc(secondaryLine)}</text>`,
   )
+
+  if(c.caption) parts.push(`<text x="${x0}" y="124" font-family="${font}" font-size="13" fill="${COLORS.muted}">${esc(c.caption.slice(0,125))}</text>`)
+
+  // Sharp-move pill: mirrors the live site's badge so the signal survives export.
+  if (c.insight?.sharpMove) {
+    const pillLabel = `SHARP MOVE${
+      typeof c.insight.maxCandleMovePct === 'number' ? ` · ${c.insight.maxCandleMovePct}%` : ''
+    }`
+    const pillW = 44 + pillLabel.length * 6.4
+    const pillH = 22
+    const pillX = x1 - pillW
+    const pillY = 102
+    parts.push(
+      `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="6" fill="#fde9f1"/>` +
+        `<text x="${pillX + pillW / 2}" y="${pillY + 14.5}" text-anchor="middle" font-family="${font}" font-size="10.5" font-weight="700" letter-spacing="0.4" fill="${COLORS.down}">${esc(
+          pillLabel,
+        )}</text>`,
+    )
+  }
 
   // Legend (multi-series only; races label their own bars).
   if (c.series.length > 1 && !isRace && c.kind !== 'bubble') {
@@ -156,24 +213,7 @@ export function renderChartSvg(chart: ChartLike = {}, attribution?: AttributionL
   }
 
   // Grid + y labels. Bubble and bar-race charts draw their own axes.
-  if (c.kind === 'bubble' && bubbleAxis) {
-    for (const t of bubbleAxis.yTicks) {
-      parts.push(`<line x1="${x0}" x2="${x1}" y1="${t.y}" y2="${t.y}" stroke="${COLORS.line}" stroke-dasharray="3 5"/>`)
-      parts.push(
-        `<text x="${x0 - 14}" y="${t.y + 4}" text-anchor="end" font-family="${mono}" font-size="12" fill="${COLORS.faint}">${esc(
-          formatValue(t.value, c.unit, true),
-        )}</text>`,
-      )
-    }
-    for (const t of bubbleAxis.xTicks) {
-      parts.push(`<line x1="${t.x}" x2="${t.x}" y1="${y0}" y2="${y1}" stroke="${COLORS.line}" stroke-dasharray="3 6" opacity="0.7"/>`)
-      parts.push(
-        `<text x="${t.x}" y="${y1 + 26}" text-anchor="middle" font-family="${mono}" font-size="12" fill="${COLORS.faint}">${esc(
-          `${t.value > 0 ? '+' : ''}${t.value.toFixed(0)}%`,
-        )}</text>`,
-      )
-    }
-  } else if (!isRace) {
+  if (!isRace && c.kind !== 'bubble') {
     for (const t of ticks) {
       const ty = y(t)
       parts.push(`<line x1="${x0}" x2="${x1}" y1="${ty}" y2="${ty}" stroke="${COLORS.line}" stroke-dasharray="3 5"/>`)
@@ -247,14 +287,25 @@ export function renderChartSvg(chart: ChartLike = {}, attribution?: AttributionL
   parts.push(
     `<text x="${x0}" y="${H - 24}" font-family="${serif}" font-size="24" fill="${COLORS.ink}">Zimmer</text>`,
   )
-  const attributionText =
-    attribution?.text ??
-    (attribution?.source === 'geckoterminal' ? 'Powered by GeckoTerminal' : 'Powered by CoinGecko')
-  parts.push(
-    `<text x="${x1}" y="${H - 24}" text-anchor="end" font-family="${font}" font-size="13" fill="${COLORS.faint}">${esc(
-      attributionText.replace(/^Zimmer;\s*/i, ''),
-    )}</text>`,
-  )
+  const source = attribution?.source ?? c.sourceKind
+  const onchain = source === 'geckoterminal'
+  const attributionText = attribution?.text ?? (onchain ? 'Zimmer; On-chain data provided by CoinGecko API' : 'Zimmer; Powered by CoinGecko API')
+  const prefix = attribution?.prefix ?? (onchain ? 'On-chain data provided by' : 'Powered by')
+  // Both data classes use the same official CoinGecko API lockup for a
+  // consistent footer. Rasterised once because resvg cannot read the SVG
+  // source asset directly here.
+  const logoUri = getLogoDataUri('coingecko-api-lockup.png')
+  if (logoUri) {
+    const logoW = 104
+    const logoH = 18.9
+    const logoX = x1 - logoW
+    parts.push(`<text x="${logoX - 8}" y="${H - 24}" text-anchor="end" font-family="${font}" font-size="13" fill="${COLORS.faint}">${esc(prefix)}</text>`)
+    parts.push(`<image href="${logoUri}" x="${logoX}" y="${H - 37}" width="${logoW}" height="${logoH}" preserveAspectRatio="xMidYMid meet"><title>${esc(attributionText)}</title></image>`)
+  } else {
+    const footer = attributionText.replace(/^Zimmer;\s*/i,'')
+    parts.push(`<text x="${x1}" y="${H-24}" text-anchor="end" font-family="${font}" font-size="13" fill="${COLORS.faint}">${esc(footer)}</text>`)
+  }
+
   }
 
   parts.push(`</svg>`)
@@ -274,7 +325,7 @@ function normalizeChart(chart: ChartLike): Required<Pick<ChartLike, 'title' | 's
     source: chart.source ?? '',
     kind: chart.kind ?? 'line',
     unit: chart.unit ?? 'usd',
-    series: series.length ? series : [{ label: 'Series', color: 'blue', values: [0, 1] }],
+    series: series,
     xLabels: labels,
   }
 }
@@ -282,7 +333,7 @@ function normalizeChart(chart: ChartLike): Required<Pick<ChartLike, 'title' | 's
 function scale(chart: ChartLike) {
   let all = chart.series?.flatMap((s) => s.values ?? []) ?? []
   if (chart.kind === 'candlestick') {
-    const candles = chart.candles?.length ? chart.candles : synthesizeCandles(chart.series?.[0]?.values ?? [])
+    const candles = chart.candles ?? []
     all = [...all, ...candles.flatMap((cc) => [cc.h, cc.l])]
   }
   if (chart.kind === 'bubble' && chart.bubbles?.length) all = chart.bubbles.map((b) => b.y)
@@ -302,17 +353,20 @@ function scale(chart: ChartLike) {
 
 function renderCandles(chart: ChartLike, ctx: any) {
   const { x, y, n, plotW, font } = ctx
-  const candles = chart.candles?.length ? chart.candles : synthesizeCandles(chart.series?.[0]?.values ?? [])
+  const candles = chart.candles ?? []
   const cw = Math.max(3, (plotW / n) * 0.52)
+  const sharpIndex = chart.insight?.sharpMove ? (chart.insight as any).sharpMoveIndex : -1
   return candles
     .map((c: any, i: number) => {
       const upCandle = c.c >= c.o
       const color = upCandle ? COLORS.up : COLORS.down
       const bodyTop = y(Math.max(c.o, c.c))
       const bodyH = Math.max(1.5, Math.abs(y(c.o) - y(c.c)))
+      const highlight = i === sharpIndex
+      const stroke = highlight ? ` stroke="${COLORS.ink}" stroke-width="1.4"` : ''
       return `<g><line x1="${x(i)}" x2="${x(i)}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${color}" stroke-width="1.2"/><rect x="${
         x(i) - cw / 2
-      }" y="${bodyTop}" width="${cw}" height="${bodyH}" rx="1" fill="${color}"/></g>`
+      }" y="${bodyTop}" width="${cw}" height="${bodyH}" rx="1" fill="${color}"${stroke}/></g>`
     })
     .join('')
 }
@@ -343,36 +397,14 @@ function bubbleScale(bubbles: Array<{ x: number; y: number; r: number }>, ctx: a
 }
 
 function renderBubbles(chart: ChartLike, ctx: any) {
-  const { x0, x1, y0, y1, plotW, plotH, font } = ctx
-  const bubbles = chart.bubbles ?? []
-  if (!bubbles.length) return ''
-  const axis = ctx.axis ?? bubbleScale(bubbles, { x0, x1, y1, plotH })
-  const { bx, by } = axis
-  const maxR = Math.max(...bubbles.map((b) => b.r), 1)
-  const br = (v: number) => 6 + Math.sqrt(Math.max(v, 0) / maxR) * 30
-  const zero = bx(0)
-  const out = [
-    `<line x1="${x0}" x2="${x1}" y1="${y1}" y2="${y1}" stroke="${COLORS.line}"/>`,
-    `<line x1="${zero}" x2="${zero}" y1="${y0}" y2="${y1}" stroke="${COLORS.faint}" stroke-dasharray="3 4" opacity="0.5"/>`,
-  ]
-  for (const b of bubbles) {
-    const r = br(b.r)
-    const cx = Math.min(x1 - r, Math.max(x0 + r, bx(b.x)))
-    const cy = Math.min(y1 - r, Math.max(y0 + r, by(b.y)))
-    out.push(
-      `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${colorOf(b.color)}" fill-opacity="0.22" stroke="${colorOf(
-        b.color,
-      )}" stroke-width="1.4"/>`,
-    )
-    const label = b.label || ''
-    const size = Math.min(11, Math.max(7, (r * 1.7) / Math.max(label.length, 2)))
-    out.push(
-      `<text x="${cx}" y="${cy + size * 0.35}" text-anchor="middle" font-family="${font}" font-size="${size.toFixed(
-        1,
-      )}" font-weight="600" fill="${COLORS.ink}" opacity="0.9">${esc(label)}</text>`,
-    )
-  }
-  return out.join('')
+  const { x0,y0,plotW,plotH,font }=ctx
+  const bubbles=chart.bubbles ?? []
+  return packBubbles(bubbles.map(b=>b.r),plotW,plotH).map(({x,y,r,i})=>{
+    const b=bubbles[i],cx=x0+x,cy=y0+y,color=b.x>0?COLORS.up:b.x<0?COLORS.down:COLORS.muted,ir=r*.23
+    const logo=b.image?`<defs><clipPath id="bubble-${i}"><circle cx="${cx}" cy="${cy-r*.38}" r="${ir}"/></clipPath></defs><image href="${esc(b.image)}" x="${cx-ir}" y="${cy-r*.38-ir}" width="${ir*2}" height="${ir*2}" clip-path="url(#bubble-${i})"/>`:''
+    const fs=Math.min(23,r*.28,r*1.5/Math.max(1,(b.label||'').length)*1.5)
+    return `<g><circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" fill-opacity=".12" stroke="${color}" stroke-width="2"/>${logo}<text x="${cx}" y="${cy+r*.13}" text-anchor="middle" font-family="${font}" font-size="${fs}" font-weight="700" fill="${COLORS.ink}">${esc(b.label||'')}</text><text x="${cx}" y="${cy+r*.47}" text-anchor="middle" font-family="${font}" font-size="${Math.min(21,r*.25)}" font-weight="600" fill="${color}">${b.x>0?'+':''}${b.x.toFixed(2)}%</text></g>`
+  }).join('')
 }
 
 function renderBarRace(chart: ChartLike, progress: number, ctx: any) {

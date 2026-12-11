@@ -1,113 +1,14 @@
-/**
- * Zimmer's logical data tools.
- *
- * These are NOT CoinGecko's wire tools. The hosted MCP exposes exactly two
- * tools, `execute` and `search_docs` (confirmed against
- * https://mcp.api.coingecko.com/mcp), and `execute` runs code against the
- * CoinGecko TypeScript SDK. `client.ts` translates each name below into a
- * deterministic SDK snippet (`codeForTool`), so this list must stay in sync
- * with the `switch` there and with the pipeline's `toolForChart`.
- *
- * Parameter names are camelCase because they are read directly by
- * `codeForTool` / `normalizeExecute`. The intent gate only uses the names.
- */
+/** Registered, auditable adapters for CoinGecko MCP code mode. The model sees
+ * both these capabilities and the actual tools/list response. It never supplies
+ * executable code. All parameters are validated before use. */
 export const COINGECKO_MCP_TOOLS = [
-  {
-    name: 'get_coin_market_chart',
-    description: 'Historical price, market-cap or 24h-volume series for one coin id.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        coinId: { type: 'string', description: 'CoinGecko coin id, e.g. "solana".' },
-        days: { type: 'integer', description: 'Window length in days.' },
-        metric: {
-          type: 'string',
-          enum: ['solana_market_cap', 'solana_dex_volume', 'coin_market_cap', 'coin_volume', 'coin_price'],
-          description: 'Which series to return.',
-        },
-      },
-      required: ['coinId', 'days'],
-    },
-  },
-  {
-    name: 'get_coins_market_chart',
-    description: 'Market-cap history for up to 10 coins, or for a category ranking.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        coins: { type: 'array', items: { type: 'string' }, description: 'Coin ids (max 10).' },
-        category: { type: 'string', description: 'CoinGecko category, e.g. "meme-token".' },
-        limit: { type: 'integer', description: 'Max series (2-10).' },
-        days: { type: 'integer', description: 'Window length in days.' },
-      },
-      required: ['days'],
-    },
-  },
-  {
-    name: 'get_coin_ohlc',
-    description: 'CoinGecko OHLC candles for a coin id.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        coinId: { type: 'string' },
-        limit: { type: 'integer', description: 'Number of candles to keep.' },
-        timeframe: { type: 'string', description: 'Display timeframe, e.g. "1h", "4h", "1d".' },
-      },
-      required: ['coinId'],
-    },
-  },
-  {
-    name: 'get_trending_pools',
-    description: 'GeckoTerminal trending pools on a network (bubble chart source).',
-    inputSchema: {
-      type: 'object',
-      properties: { network: { type: 'string', description: 'e.g. "solana".' } },
-      required: ['network'],
-    },
-  },
-  {
-    name: 'get_pool_ohlcv',
-    description: 'GeckoTerminal OHLCV candles for a pool address.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        network: { type: 'string' },
-        poolAddress: { type: 'string' },
-        timeframe: { type: 'string', enum: ['1h', '4h', '1d'] },
-        limit: { type: 'integer' },
-      },
-      required: ['network', 'poolAddress', 'timeframe'],
-    },
-  },
-  {
-    name: 'get_token_holders_chart',
-    description: 'GeckoTerminal historical holder-count series for a token (Analyst+ tier).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        network: { type: 'string' },
-        tokenAddress: { type: 'string' },
-        days: { type: 'integer', description: 'Window length in days (7, 30, or max).' },
-      },
-      required: ['network', 'tokenAddress'],
-    },
-  },
-  {
-    name: 'get_pool_info',
-    description:
-      'GeckoTerminal current pool reserve (reserve_in_usd) and recent USD volume. Reserve history is not published, so charts use volume.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        network: { type: 'string' },
-        poolAddress: { type: 'string' },
-        days: { type: 'integer' },
-      },
-      required: ['network', 'poolAddress'],
-    },
-  },
+ {name:'resolve_coin',description:'Exact unique coin lookup using search; supplies canonical ID for a dependent request. Never choose the first approximate result.',inputSchema:{type:'object',properties:{query:{type:'string'}},required:['query']}},
+ {name:'get_coin_market_chart',description:'One coin USD price, market cap or rolling 24h total volume history. Not DEX ecosystem volume.',inputSchema:{type:'object',properties:{coinId:{type:'string'},coinQuery:{type:'string'},days:{type:'integer',minimum:1,maximum:365},metric:{enum:['coin_price','coin_market_cap','coin_volume']}},required:['days','metric']}},
+ {name:'get_coins_market_chart',description:'Historical USD market caps, prices or rolling 24h volumes for 2–10 coins or a present-day category ranking. Returns timestamped series and logos.',inputSchema:{type:'object',properties:{coins:{type:'array',items:{type:'string'}},coinQueries:{type:'array',items:{type:'string'}},category:{type:'string'},limit:{type:'integer'},days:{type:'integer'},metric:{enum:['market_cap','price','volume']}},required:['days','metric']}},
+ {name:'get_coin_bubbles',description:'Market snapshot with actual coin logos, price percentage changes for the requested window and current size metric. Not capital flow.',inputSchema:{type:'object',properties:{coins:{type:'array',items:{type:'string'}},coinQueries:{type:'array',items:{type:'string'}},category:{type:'string'},limit:{type:'integer'},window:{enum:['1h','24h','7d','14d','30d','200d','1y']},metric:{enum:['market_cap','volume']}},required:['window','metric']}},
+ {name:'get_coin_ohlc',description:'Coin OHLC (not volume). Hourly/daily interval may require paid tier; 4h automatic granularity. Returns only actual candles.',inputSchema:{type:'object',properties:{coinId:{type:'string'},coinQuery:{type:'string'},limit:{type:'integer'},timeframe:{enum:['1h','4h','1d']}},required:['limit','timeframe']}},
+ {name:'get_pool_ohlcv',description:'Real OHLCV for exact pool address on explicit network.',inputSchema:{type:'object',properties:{network:{type:'string'},poolAddress:{type:'string'},timeframe:{enum:['1h','4h','1d']},limit:{type:'integer'}},required:['network','poolAddress','timeframe','limit']}},
+ {name:'get_token_holders_chart',description:'Historical holder count for explicit token address/network; 7 or 30 days, plan-gated.',inputSchema:{type:'object',properties:{network:{type:'string'},tokenAddress:{type:'string'},days:{enum:[7,30]}},required:['network','tokenAddress','days']}},
+ {name:'get_pool_volume',description:'Daily USD trading volume of exactly one pool, from real daily OHLCV. Does not represent historical liquidity or a whole network.',inputSchema:{type:'object',properties:{network:{type:'string'},poolAddress:{type:'string'},days:{type:'integer'}},required:['network','poolAddress','days']}},
 ]
-
-export function coingeckoMcpToolNames() {
-  return COINGECKO_MCP_TOOLS.map((t) => t.name)
-}
+export const coingeckoMcpToolNames = () => COINGECKO_MCP_TOOLS.map(t=>t.name)

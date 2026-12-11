@@ -8,9 +8,11 @@ if (!config.dataDir) config.dataDir = 'data'
 const { server } = createApp({ config })
 
 server.listen(config.port, () => {
-  const mode = hasRealKey(config.coingeckoApiKey) ? 'coingecko-mcp-live' : 'demo-data'
+  const mode = hasRealKey(config.coingeckoApiKey) ? 'coingecko-mcp-live' : 'coingecko-mcp-public'
   const realKeys = (config.openrouterApiKeys ?? [config.openrouterApiKey]).filter(hasRealKey)
-  const llmMode = realKeys.length === 0 ? 'heuristic' : 'openrouter'
+  // There is no heuristic interpreter: without a planning model the pipeline
+  // fails closed rather than guessing chart intent from the prompt.
+  const llmMode = realKeys.length === 0 ? 'unavailable' : 'openrouter'
   log.info('server.start', {
     port: config.port,
     dataMode: mode,

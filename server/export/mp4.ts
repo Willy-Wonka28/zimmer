@@ -2,7 +2,7 @@
  * Real H.264 MP4 export.
  *
  * Frames are rendered from the shared SVG chart (the same artwork the site
- * shows) at 1920×1080, then piped as raw RGBA into ffmpeg/libx264. The result
+ * shows) at 1280×720, then piped as raw RGBA into ffmpeg/libx264. The result
  * carries axes, legend, labels, the Zimmer wordmark and the source attribution.
  *
  * ffmpeg resolution order: FFMPEG_PATH -> bundled @ffmpeg-installer -> PATH.
@@ -53,7 +53,8 @@ export async function renderMp4(
 ): Promise<Buffer> {
   const width = opts.width ?? W
   const height = opts.height ?? H
-  const frames = opts.frames ?? FRAMES
+  const race = chart?.kind === 'bar' && Array.isArray(chart?.frames) && chart.frames.length > 1
+  const frames = opts.frames ?? (race ? 144 : FRAMES)
   const fps = opts.fps ?? FPS
   const ffmpeg = resolveFfmpegPath()
   const dir = await mkdtemp(join(tmpdir(), 'zimmer-mp4-'))
@@ -99,23 +100,22 @@ export async function renderMp4(
       '#fcfbfc',
     )
     const series = rasterizeSvg(renderChartSvg(chart, attribution, { layer: 'series', width, height }), width)
-    const race = chart?.kind === 'bar' && Array.isArray(chart?.frames) && chart.frames.length > 1
 
     for (let frame = 0; frame < frames; frame++) {
-      const t = frame / (frames - 1)
+      const t = frame / Math.max(1,frames - 1)
       const reveal = Math.min(1, t / REVEAL)
       let rgba: Uint8Array
       if (race) {
         const stepped = rasterizeSvg(
           renderChartSvg(chart, attribution, {
-            layer: 'series',
-            progress: easeOutCubic(reveal),
+            layer: 'full',
+            progress: reveal,
             width,
             height,
           }),
           width,
         )
-        rgba = composeOverlay(background, stepped)
+        rgba = stepped.pixels
       } else {
         rgba = composeReveal(background, series, easeOutCubic(reveal))
       }

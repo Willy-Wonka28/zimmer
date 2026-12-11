@@ -22,7 +22,7 @@ export function buildEmbedSnippet(
   }
   const base = (opts.base ?? process.env.PUBLIC_BASE_URL ?? DEFAULT_BASE).replace(/\/+$/, '')
   const width = opts.width ?? 640
-  const height = opts.height ?? 360
+  const height = opts.height ?? 440
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
     throw new Error('width/height must be positive integers')
   }

@@ -6,19 +6,23 @@ import {
   assertSingleAttribution,
 } from '../server/pipeline/attribution.ts'
 
-test('CoinGecko source picks CoinGecko attribution only', () => {
+test('CoinGecko source uses the CoinGecko API lockup with the market-data prefix', () => {
   const a = pickAttribution('coingecko')
-  assert.equal(a.text, 'Zimmer; Powered by CoinGecko')
+  assert.equal(a.text, 'Zimmer; Powered by CoinGecko API')
+  assert.equal(a.prefix, 'Powered by')
   assert.equal(a.href, 'https://www.coingecko.com/en/api')
-  assert.equal(a.logo.src, '/brand/powered-by-coingecko.avif')
+  assert.equal(a.style, 'logo')
+  assert.equal(a.logo.src, '/brand/coingecko-api-lockup.svg')
   assert.equal(a.source, 'coingecko')
 })
 
-test('GeckoTerminal source picks GeckoTerminal attribution only', () => {
+test('On-chain source uses the same lockup with the on-chain prefix', () => {
   const a = pickAttribution('geckoterminal')
-  assert.equal(a.text, 'Zimmer; Powered by GeckoTerminal')
-  assert.equal(a.href, 'https://www.geckoterminal.com')
-  assert.equal(a.logo.src, '/brand/powered-by-coingecko.avif')
+  assert.equal(a.text, 'Zimmer; On-chain data provided by CoinGecko API')
+  assert.equal(a.prefix, 'On-chain data provided by')
+  assert.equal(a.href, 'https://www.coingecko.com/en/api')
+  assert.equal(a.style, 'logo')
+  assert.equal(a.logo.src, '/brand/coingecko-api-lockup.svg')
   assert.equal(a.source, 'geckoterminal')
 })
 
@@ -45,6 +49,6 @@ test('unknown source flags throw rather than silently rendering nothing', () => 
 })
 
 test('footer helper matches the official wording', () => {
-  assert.equal(attributionFooter('coingecko'), 'Zimmer; Powered by CoinGecko')
-  assert.equal(attributionFooter('geckoterminal'), 'Zimmer; Powered by GeckoTerminal')
+  assert.equal(attributionFooter('coingecko'), 'Zimmer; Powered by CoinGecko API')
+  assert.equal(attributionFooter('geckoterminal'), 'Zimmer; On-chain data provided by CoinGecko API')
 })
