@@ -155,8 +155,20 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
       const res = await requestChart(prompt, account)
       if (res.kind === 'limit') {
         reply = { text: 'You have used your 10 free charts. Paid chart packs are coming soon.' }
+        if (typeof res.remaining === 'number') {
+          setLeft(Math.max(0, res.remaining))
+          setUsed(Math.max(0, FREE_LIMIT - res.remaining))
+        }
+        if (typeof res.unlimited === 'boolean') setUnlimited(res.unlimited)
+        if (typeof res.paymentCredits === 'number') setCredits(res.paymentCredits)
       } else if (res.kind === 'invalid') {
         reply = { text: `I couldn't build that chart: ${(res.errors ?? []).join('; ')}` }
+        if (typeof res.remaining === 'number') {
+          setLeft(Math.max(0, res.remaining))
+          setUsed(Math.max(0, FREE_LIMIT - res.remaining))
+        }
+        if (typeof res.unlimited === 'boolean') setUnlimited(res.unlimited)
+        if (typeof res.paymentCredits === 'number') setCredits(res.paymentCredits)
       } else {
         reply = {
           text: res.text ?? res.caption ?? 'Here is your chart.',
