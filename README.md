@@ -42,7 +42,3 @@ Configure `.env` from `.env.example`. Real keys live only in `.env`.
 
 - MCP hardening and documentation as the integration surface matures.
 - More chart presets and richer insight text.
-
-## License
-
-MIT — see [LICENSE](LICENSE). You can use, modify, and redistribute Zimmer, including commercially, as long as the copyright and license notice stay with the code.
