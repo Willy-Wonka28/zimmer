@@ -185,3 +185,14 @@ test('fallback is remembered, not retried on every call', async () => {
   await client.call('get_coin_market_chart', { coinId: 'ethereum', metric: 'coin_market_cap', days: 7 })
   assert.equal(pro.seen.rejected, rejected)
 })
+
+test('pool lookup rejects ambiguity and token lookup uses the requested network platform',async()=>{
+  const {normalizeExecute,codeForTool}=await import('../server/mcp/client.ts')
+  const payload=(v)=>({content:[{type:'text',text:JSON.stringify({result:v})}]})
+  const row=(id,name,dex)=>({id:'eth_'+id,attributes:{address:id,name},relationships:{dex:{data:{id:dex}}}})
+  const pools=[row('a','WETH / DAI 0.05%','dex_a'),row('b','WETH / DAI 0.3%','dex_b')]
+  assert.equal(normalizeExecute('resolve_pool',payload({pools}),{network:'eth',query:'WETH/DAI'}).reason,'ambiguous')
+  assert.equal(normalizeExecute('resolve_pool',payload({pools}),{network:'eth',query:'WETH/DAI',dex:'dex_a'}).poolAddress,'a')
+  assert.match(codeForTool('resolve_token',{coinId:'test',network:'eth'}),/coins\.getID/)
+  assert.equal(normalizeExecute('resolve_token',payload({tokenAddress:'test-address'}),{}).tokenAddress,'test-address')
+})

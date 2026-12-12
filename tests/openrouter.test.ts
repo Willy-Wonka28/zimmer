@@ -13,7 +13,7 @@ const VALID_PLAN = {
 }
 
 function jsonResponse(content: string, status = 200) {
-  return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+  return new Response(JSON.stringify({ choices: [{ finish_reason:'tool_calls', message: { content:null,tool_calls:[{type:'function',function:{name:'submit_plan',arguments:content}}] } }] }), {
     status,
     headers: { 'content-type': 'application/json' },
   })
@@ -99,4 +99,36 @@ test('parsePlan keeps declines tiny and rejects invented fields', () => {
 
   assert.throws(() => parsePlan(JSON.stringify({ action: 'decline_request', reason: 'x', tool: 'sql' })), /Unexpected decline fields/)
   assert.throws(() => parsePlan(JSON.stringify({ action: 'generate_chart', chart_type: 'pie', data_tool: 'x', params: {}, title: 'x', caption_template: 'x' })), /Unsupported caption template/)
+})
+
+test('planner uses one forced function call, bounded reasoning and a compact catalogue', async () => {
+  let count = 0
+  const llm = createLlm({apiKey:'test',model:'test',fetchImpl:(async (_url,init)=>{
+    count++
+    const body=JSON.parse(String(init.body))
+    assert.equal(body.max_tokens,4096)
+    assert.equal(body.reasoning.effort,'low')
+    assert.equal(body.tool_choice.function.name,'submit_plan')
+    assert.equal(body.tools.length,1)
+    assert.equal(body.response_format,undefined)
+    assert.equal(body.messages[0].content.includes('huge-unused-transport-schema'),false)
+    return jsonResponse(JSON.stringify({...VALID_PLAN,params:{...VALID_PLAN.params,days:90}}))
+  }) as any})
+  const result=await llm.plan('Solana market cap over the last 90 days',{upstream:[{name:'execute',description:'huge-unused-transport-schema'}],adapters:[]})
+  assert.equal(result.params.days,90)
+  assert.equal(count,1)
+})
+
+test('truncated or missing tool calls fail closed without an extra model turn',async()=>{
+  for (const choice of [{finish_reason:'length',message:{content:null}},{finish_reason:'stop',message:{content:'{}'}}]) {
+    let count=0
+    const llm=createLlm({apiKey:'test',model:'test',fetchImpl:(async()=>{count++;return new Response(JSON.stringify({choices:[choice]}))}) as any})
+    await assert.rejects(()=>llm.plan('Bitcoin price',{}),/token budget|exactly one submit_plan/)
+    assert.equal(count,1)
+  }
+})
+
+test('clarification and decline messages are limited to 160 characters',()=>{
+  assert.equal(parsePlan(JSON.stringify({action:'clarify_request',reason:'Which network do you mean?'})).action,'clarify_request')
+  assert.throws(()=>parsePlan(JSON.stringify({action:'decline_request',reason:'x'.repeat(161)})),/Invalid decline/)
 })

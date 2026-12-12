@@ -175,7 +175,7 @@ export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetc
         seen.add(cursor)
         if (tools.length > 1000 || seen.size > 30) throw new Error('MCP catalogue too large')
       } while (cursor)
-      discovered = {tools}
+      discovered = {tools,access:active?.label==='Pro MCP'?'authenticated Pro transport; endpoint entitlements unverified':'public/configured transport; paid endpoint access unverified'}
       discoveredAt = Date.now()
       return discovered
     })().finally(()=>{discoveryPromise=null})
@@ -232,6 +232,8 @@ export function codeForTool(tool, params) {
     return `{vs_currency:'usd',ids:${q(params.coins.join(','))},per_page:10,page:1}`
   }
   switch(tool) {
+    case 'resolve_pool': return `async function run(client) {const pools=[];for(let page=1;page<=10;page++){const res=await client.onchain.search.pools.get({query:${need(params.query)},network:${need(params.network)},page});if(!Array.isArray(res.data))throw new Error("Invalid pool search response");if(!res.data.length)return {pools};pools.push(...res.data);}return {pools,incomplete:true};}`
+    case 'resolve_token': return `async function run(client) {let network;for(let page=1;page<=20;page++){const nets=await client.onchain.networks.get({page});network=nets.data.find(n=>n.id===${need(params.network)});if(network||nets.data.length===0)break;}if(!network?.attributes?.coingecko_asset_platform_id)return {tokenAddress:null};const coin=await client.coins.getID(${need(params.coinId)},{localization:false,tickers:false,market_data:false,community_data:false,developer_data:false,sparkline:false});return {tokenAddress:coin.id===${need(params.coinId)}?coin.platforms?.[network.attributes.coingecko_asset_platform_id]??null:null};}`
     case 'resolve_coin': return `async function run(client) { const result = await client.search.get({query:${need(params.query)}}); return {coins:result.coins}; }`
     case 'get_coin_market_chart': {
       const id=need(params.coinId), field=metricField(params.metric), days=integer(params.days,1,365)
@@ -302,6 +304,16 @@ function candlesFrom(rows, interval, limit, volume) {
 export function normalizeExecute(tool, result, params) {
   const payload=unwrapExecute(parseContent(result))
   switch(tool) {
+    case 'resolve_pool': {
+      const pair=(v:any)=>typeof v==='string'?v.trim().toLowerCase().replace(/\s+/g,''):''
+      const rows=Array.isArray(payload?.pools)?payload.pools:[]
+      const wanted=pair(params.query)
+      if(payload?.incomplete)return {poolAddress:null,reason:'ambiguous'}
+      const matches=rows.filter(r=>typeof r?.id==='string'&&r.id.startsWith(params.network+'_')&&typeof r?.attributes?.address==='string'&&typeof r?.attributes?.name==='string'&&(pair(r.attributes.name)===wanted||pair(r.attributes.name.replace(/\s+\d+(?:\.\d+)?%$/,''))===wanted)&&(!params.dex||r?.relationships?.dex?.data?.id===params.dex))
+      const addresses=[...new Set(matches.map(r=>r.attributes.address))]
+      return addresses.length===1?{poolAddress:addresses[0]}:{poolAddress:null,reason:addresses.length?'ambiguous':'not_found'}
+    }
+    case 'resolve_token': return {tokenAddress:typeof payload?.tokenAddress==='string'&&payload.tokenAddress.trim()?payload.tokenAddress:null}
     case 'resolve_coin': {
       const query=String(params.query).trim().toLowerCase()
       const rows=Array.isArray(payload?.coins)?payload.coins:[]
@@ -314,9 +326,8 @@ export function normalizeExecute(tool, result, params) {
         if(matches.length===1)return {coinId:matches[0].id,assetName:matches[0].name}
         if(matches.length>1)return {coinId:null,reason:'ambiguous'}
       }
-      // A single search hit is safe to use; multiple hits stay fail-closed.
-      const all=unique(rows)
-      return all.length===1?{coinId:all[0].id,assetName:all[0].name}:{coinId:null,reason:all.length?'ambiguous':'not_found'}
+      // Approximate search hits are never sufficient to confirm identity.
+      return {coinId:null,reason:'not_found'}
     }
     case 'get_coin_market_chart': {
       const points=toPairs(payload?.points)

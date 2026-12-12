@@ -1,6 +1,5 @@
 /**
- * Hosted MCP server front door. Exposes the SAME tool definitions as the
- * website chat API (imported from mcp/tools.ts) and delegates to the one
+ * Hosted MCP server front door. Exposes the registered MCP tool definitions and delegates to the one
  * shared pipeline. Zimmer authenticates the account tied to the connection and
  * applies the same quota logic for both front doors.
  */

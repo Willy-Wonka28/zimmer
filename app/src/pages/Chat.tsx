@@ -372,7 +372,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
 
 const SUGGESTIONS = [
   'Solana market cap over the last 90 days',
-  'Show me SOL/USDC pool candles for the last two days',
+  'Bitcoin 4-hour OHLC candles, last 7 days',
   'Which Solana tokens are moving the most this week? Bubble chart please',
-  'SOL/USDC pool volume',
+  'Ethereum trading volume, last 30 days',
 ]

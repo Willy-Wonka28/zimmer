@@ -110,7 +110,7 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
             </div>
             <pre className="no-scrollbar overflow-x-auto px-4 py-4 font-mono text-[12.5px] leading-relaxed text-ink">
 {`<iframe
-  src="https://zimmer.chat/e/sol-usdc-volume"
+  src="https://zimmer.chat/e/CHART_ID"
   width="640" height="360"
   frameborder="0" loading="lazy">
 </iframe>`}
@@ -129,7 +129,7 @@ export default function Landing({ onGetStarted, onPricing, onHome }: Props) {
           onClick={() => onGetStarted?.()}
           className="mx-auto mt-9 flex w-full max-w-xl items-center gap-3 rounded-xl border border-line-strong bg-surface py-2 pl-5 pr-2 text-left shadow-[0_1px_2px_rgba(15,20,40,0.06),0_12px_30px_-16px_rgba(20,30,70,0.25)] transition-[border-color] duration-200 ease-in-out hover:border-blue"
         >
-          <span className="min-w-0 flex-1 truncate text-[15px] text-faint">SOL/USDC pool volume, last 7 days…</span>
+          <span className="min-w-0 flex-1 truncate text-[15px] text-faint">Bitcoin market cap, last 30 days…</span>
           <span className="btn btn-primary h-10 px-4 text-[14px]">Get Started</span>
         </button>
       </section>

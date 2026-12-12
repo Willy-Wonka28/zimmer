@@ -14,7 +14,7 @@ import { safeLogoUrl } from '../export/images.ts'
 
 const PALETTE = ['violet','blue','indigo','orange','cyan']
 const finite = (v: any) => typeof v==='number' && Number.isFinite(v)
-const short = (v:any) => typeof v==='string' && !!v.trim() && v.length<=240
+const short = (v:any) => typeof v==='string' && !!v.trim() && v.length<=160
 class ExecutionError extends Error { constructor(message: string, publicCode: string) { super(message); this.name=publicCode } }
 const fail = (message:string,code:string) => {throw new ExecutionError(message,code)}
 
@@ -26,21 +26,31 @@ export function createPipeline(deps: any) {
   const refreshes=new Map<string,Promise<any>>()
   async function execute(chartType: string, input: any, requestedTool: string|undefined, template: any, resolve=true) {
     const initial=validateChartRequest(chartType,input)
-    if(!initial.ok)fail(initial.errors[0],'INVALID_PLAN')
+    if(!initial.ok)fail('The AI selected unsupported chart parameters.','INVALID_PLAN')
     const params={...input}
     const tool=adapterFor(chartType,params)
     if(requestedTool!==undefined && requestedTool!==tool)fail('Selected data tool cannot supply this chart.','INVALID_PLAN')
     if(resolve) {
       async function resolveCoin(query:string) {
         const result=await deps.mcpClient.call('resolve_coin',{query})
-        if(!result?.coinId)fail(result?.reason==='ambiguous'?'Multiple coins match that name. Specify the CoinGecko ID.':'No exact coin match found on CoinGecko.','ASSET_NOT_RESOLVED')
+        if(!result?.coinId)fail(result?.reason==='ambiguous'?'Multiple coins match that name. Specify the full name.':'No exact coin match found on CoinGecko.','ASSET_NOT_RESOLVED')
         return result.coinId
       }
       if(params.coinQuery!==undefined){params.coinId=await resolveCoin(params.coinQuery);delete params.coinQuery}
+      if(params.metric==='holder_history'&&!params.tokenAddress){
+        const result=await deps.mcpClient.call('resolve_token',{coinId:params.coinId,network:params.network})
+        if(!result?.tokenAddress)fail('No unique token address found on the requested network.','ASSET_NOT_RESOLVED')
+        params.tokenAddress=result.tokenAddress;delete params.coinId
+      }
+      if(params.poolQuery!==undefined){
+        const result=await deps.mcpClient.call('resolve_pool',{query:params.poolQuery,network:params.network,dex:params.poolDex})
+        if(!result?.poolAddress)fail(result?.reason==='ambiguous'?'Multiple pools match. Specify the DEX or pool address.':'No matching pool found on that network.','ASSET_NOT_RESOLVED')
+        params.poolAddress=result.poolAddress;delete params.poolQuery;delete params.poolDex
+      }
       if(params.coinQueries!==undefined){params.coins=await Promise.all(params.coinQueries.map(resolveCoin));delete params.coinQueries}
     }
     const checked=validateChartRequest(chartType,params)
-    if(!checked.ok)fail(checked.errors[0],'INVALID_PLAN')
+    if(!checked.ok)fail('The resolved chart parameters are invalid.','INVALID_PLAN')
     const raw=await deps.mcpClient.call(tool,params)
     const chart=buildChart(chartType,params,raw,template)
     return {chart,params,tool,source:chart.sourceKind,caption:chart.caption}
@@ -77,10 +87,12 @@ export function createPipeline(deps: any) {
         const wireNames=new Set(listing.tools.map(t=>t.name))
         const adapters=COINGECKO_MCP_TOOLS.filter(t=>wireNames.has('execute')||wireNames.has(t.name))
         if(!adapters.length)return error('CoinGecko has no compatible data tools.','DATA_TOOLS_UNAVAILABLE')
-        try{plan=await deps.llm.plan(req.prompt,{upstream:listing.tools,adapters})}
-        catch(err){log.warn?.('pipeline.plan_failed',{error:String(err)});return error(err?.status===429?'Zimmer’s AI service is temporarily rate-limited.':err?.status?'Zimmer’s AI service is temporarily unavailable.':'Zimmer couldn’t interpret this request. Try again.','PLAN_FAILED')}
-        if(plan?.action==='decline_request'&&short(plan.reason))return {ok:true,kind:'decline',text:[plan.reason,plan.suggestion].filter(short).join(' '),...usage()}
+        try{plan=await deps.llm.plan(req.prompt,{upstream:listing.tools,adapters,access:listing.access??'unknown'})}
+        catch(err){log.warn?.('pipeline.plan_failed',{error:String(err)});return error(err?.status===429?'Zimmer’s AI service is temporarily rate-limited.':err?.status||err?.code==='PLAN_PROVIDER_ERROR'?'Zimmer’s AI service is temporarily unavailable.':err?.code==='PLAN_TRUNCATED'?'The AI response was incomplete. Try again.':'The AI returned an invalid plan. Try again.','PLAN_FAILED')}
+        if(['decline_request','clarify_request'].includes(plan?.action)&&short(plan.reason))return {ok:true,kind:'decline',decision:plan.action,text:plan.reason,...usage()}
         if(!['generate_chart','generate_alternative'].includes(plan?.action)||!adapters.some(t=>t.name===plan.dataTool)||plan.action==='generate_alternative'&&!short(plan.message))return error('Zimmer returned an invalid chart plan. Try again.','INVALID_PLAN')
+        if(plan.params?.poolQuery&&!adapters.some(t=>t.name==='resolve_pool'))return error('CoinGecko pool lookup is unavailable.','DATA_TOOLS_UNAVAILABLE')
+        if(plan.params?.metric==='holder_history'&&!plan.params?.tokenAddress&&!adapters.some(t=>t.name==='resolve_token'))return error('CoinGecko token lookup is unavailable.','DATA_TOOLS_UNAVAILABLE')
         if((plan.params?.coinQuery||plan.params?.coinQueries)&&!adapters.some(t=>t.name==='resolve_coin'))return error('CoinGecko asset lookup is unavailable.','DATA_TOOLS_UNAVAILABLE')
       }
       let result:any
