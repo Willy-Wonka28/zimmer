@@ -241,7 +241,12 @@ export function codeForTool(tool, params) {
     case 'resolve_pool': return `async function run(client) {const pools=[];for(let page=1;page<=10;page++){const res=await client.onchain.search.pools.get({query:${need(params.query)},network:${need(params.network)},page});if(!Array.isArray(res.data))throw new Error("Invalid pool search response");if(!res.data.length)return {pools};pools.push(...res.data);}return {pools,incomplete:true};}`
     case 'resolve_token': return `async function run(client) {let network;for(let page=1;page<=20;page++){const nets=await client.onchain.networks.get({page});network=nets.data.find(n=>n.id===${need(params.network)});if(network||nets.data.length===0)break;}if(!network?.attributes?.coingecko_asset_platform_id)return {tokenAddress:null};const coin=await client.coins.getID(${need(params.coinId)},{localization:false,tickers:false,market_data:false,community_data:false,developer_data:false,sparkline:false});return {tokenAddress:coin.id===${need(params.coinId)}?coin.platforms?.[network.attributes.coingecko_asset_platform_id]??null:null};}`
     case 'resolve_category': return `async function run(client) {return {categories:await client.coins.categories.getList()};}`
-    case 'resolve_coin': return `async function run(client) { const result = await client.search.get({query:${need(params.query)}}); return {coins:result.coins}; }`
+    case 'resolve_coin': {
+      const query=need(params.query)
+      if(!params.platform)return `async function run(client) { const result = await client.search.get({query:${query}}); return {coins:result.coins}; }`
+      const platform=need(params.platform)
+      return `async function run(client) {const norm=x=>String(x??'').trim().toLowerCase();const query=${query};const platform=${platform};const result=await client.search.get({query});const platforms=await client.assetPlatforms.get();const ps=platforms.filter(p=>[p.id,p.name,p.shortname].some(x=>norm(x)===norm(platform)));if(ps.length!==1)return {coins:[],platformError:ps.length?'ambiguous':'not_found',platformMatches:ps.map(p=>({id:p.id,name:p.name}))};const p=ps[0];const hits=result.coins.filter(c=>[c.name,c.symbol,c.id].some(x=>norm(x)===norm(query)));if(hits.length>12)return {coins:[],platformError:'ambiguous',platformMatches:hits.map(c=>({id:c.id,name:c.name}))};const coins=[];for(const c of hits){if(c.id===p.native_coin_id){coins.push(c);continue;}const d=await client.coins.getID(c.id,{localization:false,tickers:false,market_data:false,community_data:false,developer_data:false,sparkline:false});if(d.id===c.id&&typeof d.platforms?.[p.id]==='string'&&d.platforms[p.id].trim())coins.push(c);}return {coins,platform:p.id};}`
+    }
     case 'get_coin_market_chart': {
       const id=need(params.coinId), field=metricField(params.metric), days=integer(params.days,1,365)
       return `async function run(client) { const data=await client.coins.marketChart.get(${id},{vs_currency:'usd',days:${q(days)}}); const markets=await client.coins.markets.get({vs_currency:'usd',ids:${id}}); return {points:data.${field},coin:markets.find(m=>m.id===${id})}; }`
@@ -330,24 +335,28 @@ export function normalizeExecute(tool, result, params) {
     }
     case 'resolve_token': return {tokenAddress:typeof payload?.tokenAddress==='string'&&payload.tokenAddress.trim()?payload.tokenAddress:null}
     case 'resolve_category': {
-      const query=String(params.query).trim().toLowerCase();const rows=Array.isArray(payload?.categories)?payload.categories:[]
-      const matches=rows.filter(r=>typeof r?.category_id==='string'&&[r.category_id,r.name].some(v=>typeof v==='string'&&v.trim().toLowerCase()===query))
-      return matches.length===1?{category:matches[0].category_id,name:matches[0].name}:{category:null,reason:matches.length?'ambiguous':'not_found'}
+      const norm=(v:any)=>String(v??'').toLowerCase().replace(/[^a-z0-9]/g,'')
+      const semantic=(v:any)=>norm(v).replace(/memecoins?/g,'meme').replace(/memetokens?/g,'meme').replace(/memes$/,'meme').replace(/ecosystems?$/,'')
+      const query=norm(params.query), rows=Array.isArray(payload?.categories)?payload.categories:[]
+      const candidates=[...new Map(rows.filter(r=>typeof r?.category_id==='string'||typeof r?.id==='string').map(r=>[r.category_id??r.id,{id:r.category_id??r.id,name:r.name}])).values()] as Array<{id:string;name:string}>
+      const exact=candidates.filter(r=>[r.id,r.name].some(v=>norm(v)===query))
+      const matches=exact.length?exact:candidates.filter(r=>[r.id,r.name].some(v=>semantic(v)===semantic(params.query)))
+      return matches.length===1?{category:matches[0].id,name:matches[0].name,selection:exact.length?'exact':'normalized',matches}:{category:null,reason:matches.length?'ambiguous':'not_found',matches:matches.length?matches.slice(0,20):candidates.filter(r=>[r.id,r.name].some(v=>norm(v).includes(query))).slice(0,20),catalogueCount:candidates.length}
     }
     case 'resolve_coin': {
+      if(payload?.platformError)return {coinId:null,reason:payload.platformError,matches:payload.platformMatches,platform:params.platform}
+      if(params.platform&&!payload?.platform)return {coinId:null,reason:'not_found',platform:params.platform}
       const query=String(params.query).trim().toLowerCase()
       const rows=Array.isArray(payload?.coins)?payload.coins:[]
       const unique=(list:any[])=>[...new Map(list.filter(c=>c&&typeof c.id==='string'&&c.id).map(c=>[c.id,c])).values()]
       const exact=(field:string)=>unique(rows.filter(c=>typeof c?.[field]==='string'&&c[field].trim().toLowerCase()===query))
-      // Canonical IDs are unambiguous even when several tokens share a name or
-      // symbol (for example "bitcoin", "solana", "ethereum" in search results).
-      for (const field of ['id','name','symbol']) {
-        const matches=exact(field)
-        if(matches.length===1)return {coinId:matches[0].id,assetName:matches[0].name}
-        if(matches.length>1)return {coinId:null,reason:'ambiguous',matches:matches.map(c=>({id:c.id,name:c.name,symbol:c.symbol}))}
-      }
-      // Approximate search hits are never sufficient to confirm identity.
-      return {coinId:null,reason:'not_found'}
+      // Search terms are not explicit IDs. Prefer exact human names/tickers.
+      const names=exact('name'),symbols=exact('symbol');const matches=names.length?names:symbols.length?symbols:exact('id')
+      const rank=(c:any)=>typeof c.market_cap_rank==='number'&&c.market_cap_rank>0?c.market_cap_rank:Infinity
+      matches.sort((a,b)=>rank(a)-rank(b))
+      const metadata=matches.map(c=>({id:c.id,name:c.name,symbol:c.symbol,market_cap_rank:c.market_cap_rank}))
+      if(matches.length===1 || matches.length>1&&Number.isFinite(rank(matches[0]))&&rank(matches[0])<rank(matches[1]))return {coinId:matches[0].id,assetName:matches[0].name,matches:metadata,selection:matches.length===1?'exact':'market_cap_rank',...(params.platform?{platform:payload.platform}:{})}
+      return {coinId:null,reason:matches.length?'ambiguous':'not_found',matches:metadata}
     }
     case 'get_coin_market_chart': {
       const points=toPairs(payload?.points)
@@ -361,7 +370,7 @@ export function normalizeExecute(tool, result, params) {
     }
     case 'get_coins_market_chart': {
       const rows=exactCoinRows(payload?.series,params)
-      const normalized=rows.map((row,i)=>{let points;try{points=toPairs(row.points)}catch(err){throw new Error(`Invalid history for ${row.id}: ${err?.message??err}`)}if(points.length<2)throw new Error(`Missing historical series for ${row.id}`);return {id:row.id,label:String(row.symbol||row.name||row.id).toUpperCase(),color:['violet','blue','orange','indigo','cyan'][i%5],image:row.image,values:points.map(p=>p[1]),timestamps:points.map(p=>p[0])}})
+      const normalized=rows.map((row,i)=>{let points;try{points=toPairs(row.points)}catch(err){throw new Error(`Invalid history for ${row.id}: ${err?.message??err}`)}if(points.length<2)throw new Error(`Missing historical series for ${row.id}`);return {id:row.id,name:row.name,label:String(row.symbol||row.name||row.id).toUpperCase(),color:['violet','blue','orange','indigo','cyan'][i%5],image:row.image,values:points.map(p=>p[1]),timestamps:points.map(p=>p[0])}})
       return {series:normalized[0].values,seriesList:normalized,timestamps:normalized[0].timestamps,xLabels:normalized[0].timestamps.map(t=>labelFromTs(t,true))}
     }
     case 'get_coin_bubbles': {

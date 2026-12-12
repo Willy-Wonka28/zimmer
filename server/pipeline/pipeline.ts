@@ -12,7 +12,8 @@ import { buildEmbedSnippet } from '../export/snippet.ts'
 import { log as defaultLog, redactDiagnostic, withLogContext } from '../logger.ts'
 import { safeLogoUrl } from '../export/images.ts'
 
-const PALETTE = ['violet','blue','orange','cyan','indigo','purple','teal','amber','pink','slate']
+const PALETTE = ['blue','orange','teal','pink','purple','amber','slate','up','down','cyan']
+const SINGLE_PALETTE=['blue','violet','orange','purple','cyan']
 const finite = (v: any) => typeof v==='number' && Number.isFinite(v)
 const short = (v:any) => typeof v==='string' && !!v.trim() && v.length<=160
 class ExecutionError extends Error { constructor(message: string, publicCode: string) { super(message); this.name=publicCode } }
@@ -32,13 +33,13 @@ export function createPipeline(deps: any) {
     const tool=adapterFor(chartType,params)
     if(requestedTool!==undefined && requestedTool!==tool)fail('Selected data tool cannot supply this chart.','INVALID_PLAN')
     if(resolve) {
-      async function resolveCoin(query:string) {
-        const result=await deps.mcpClient.call('resolve_coin',{query})
-        log.info?.('pipeline.asset_resolution',{query,result:redactDiagnostic(result)})
-        if(!result?.coinId)fail(result?.reason==='ambiguous'?`Multiple coins match ${query.slice(0,60)}. Specify the full name.`:`CoinGecko could not find ${query.slice(0,60)}.`,'ASSET_NOT_RESOLVED')
+      async function resolveCoin(query:string,platform?:string) {
+        const result=await deps.mcpClient.call('resolve_coin',{query,...(platform?{platform}:{})})
+        log.info?.('pipeline.asset_resolution',{query,platform,result:redactDiagnostic(result)})
+        if(!result?.coinId)fail(result?.reason==='ambiguous'?`Multiple coins match ${query.slice(0,60)}. Specify the network or exact CoinGecko ID.`:`CoinGecko could not find ${query.slice(0,60)}${platform?` on ${platform.slice(0,45)}`:''}.`,'ASSET_NOT_RESOLVED')
         return result.coinId
       }
-      if(params.coinQuery!==undefined){params.coinId=await resolveCoin(params.coinQuery);delete params.coinQuery}
+      if(params.coinQuery!==undefined){params.coinId=await resolveCoin(params.coinQuery,params.coinPlatform);delete params.coinQuery;delete params.coinPlatform}
       if(params.metric==='holder_history'&&!params.tokenAddress){
         const result=await deps.mcpClient.call('resolve_token',{coinId:params.coinId,network:params.network})
         if(!result?.tokenAddress)fail('No unique token address found on the requested network.','ASSET_NOT_RESOLVED')
@@ -49,8 +50,8 @@ export function createPipeline(deps: any) {
         if(!result?.poolAddress)fail(result?.reason==='ambiguous'?'Multiple pools match. Specify the DEX or pool address.':'No matching pool found on that network.','ASSET_NOT_RESOLVED')
         params.poolAddress=result.poolAddress;delete params.poolQuery;delete params.poolDex
       }
-      if(params.coinQueries!==undefined){params.coins=[];for(const query of params.coinQueries)params.coins.push(await resolveCoin(query));delete params.coinQueries}
-      if(params.category&&params.category!=='global'){const result=await deps.mcpClient.call('resolve_category',{query:params.category});log.info?.('pipeline.category_resolution',{query:params.category,result:redactDiagnostic(result)});if(!result?.category)fail('CoinGecko could not resolve the requested category.','CATEGORY_NOT_RESOLVED');params.category=result.category}
+      if(params.coinQueries!==undefined){params.coins=[];for(const query of params.coinQueries)params.coins.push(await resolveCoin(query,params.coinPlatforms&&Object.hasOwn(params.coinPlatforms,query)?params.coinPlatforms[query]:undefined));delete params.coinQueries;delete params.coinPlatforms}
+      if(params.category&&params.category!=='global'){const result=await deps.mcpClient.call('resolve_category',{query:params.category});log.info?.('pipeline.category_resolution',{query:params.category,result:redactDiagnostic(result)});if(!result?.category)fail(result?.reason==='ambiguous'?`Multiple categories match ${params.category.slice(0,60)}. Specify the exact category.`:`CoinGecko could not resolve ${params.category.slice(0,60)}. Specify the exact category.`,'CATEGORY_NOT_RESOLVED');params.category=result.category}
     }
     const checked=validateChartRequest(chartType,params)
     if(!checked.ok){log.warn?.('pipeline.resolved_invalid',{chartType,params:redactDiagnostic(params),errors:checked.errors});fail('The resolved chart parameters are invalid.','INVALID_PLAN')}
@@ -108,7 +109,7 @@ export function createPipeline(deps: any) {
       catch(err){log.warn?.('pipeline.execution_failed',{error:redactDiagnostic(err),chartType:plan.chartType,tool:plan.dataTool,params:redactDiagnostic(plan.params)});const e=describeError(err);return error(e.text,e.code)}
       const {chart,params,tool,source,caption}=result
       const actualCount=chart.bubbles?.length??chart.series?.length
-      const countNote=plan.defaultedLimit?`Showing ${actualCount} ${actualCount===10?'tokens (default limit: 10)':'tokens; default limit is 10, but fewer had usable data'}. `:params.category&&actualCount<params.limit?`Only ${actualCount} of ${params.limit} requested tokens had usable data. `:''
+      const countNote=plan.defaultedLimit?`Showing ${actualCount} ${actualCount===10?'tokens (default limit: 10)':'tokens; default limit is 10, but fewer had usable data'}. `:params.category&&params.limit===10?`Showing ${actualCount} tokens (default and maximum limit: 10). `:params.category&&actualCount<params.limit?`Only ${actualCount} of ${params.limit} requested tokens had usable data. `:''
       const chatCaption=countNote+caption
       const attribution=pickAttribution(source)
       // Immutable snapshot: exports always represent the actual generated data.
@@ -148,7 +149,7 @@ export function createPipeline(deps: any) {
 function numericSeries(v:any):number[] {if(!Array.isArray(v)||v.length<2||!v.every(x=>finite(x)&&x>=0))fail('Insufficient valid historical observations.','DATA_UNAVAILABLE');return v}
 function timestamps(v:any,n:number):number[]{if(!Array.isArray(v)||v.length!==n||v.some((x,i)=>!finite(x)||x<=0||i>0&&x<=v[i-1]))fail('Invalid or missing observation timestamps.','DATA_UNAVAILABLE');return v}
 const dateLabel=(t:number)=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC'
-const color=()=>PALETTE[Math.floor(Math.random()*5)]
+const color=()=>SINGLE_PALETTE[Math.floor(Math.random()*SINGLE_PALETTE.length)]
 const metricLabel=(m:string)=>({coin_price:'price',coin_market_cap:'market cap',coin_volume:'rolling 24h trading volume',market_cap:'market cap',volume:'rolling 24h trading volume',price:'price',holder_history:'holder count',pool_volume:'daily pool trading volume'}[m]??m)
 export function buildChart(chartType:string,p:any,raw:any,template:any):any {
   const onchain=!!p.poolAddress||p.metric==='holder_history'
@@ -165,13 +166,13 @@ export function buildChart(chartType:string,p:any,raw:any,template:any):any {
     chart.window=p.window;chart.bubbleMetric=p.metric
     chart.title=`${p.category?`${p.category} · `:''}${b.length} coins · ${p.window} price change`
     const scope=raw.scope;const ranking=p.ranking==='absolute_change'?'absolute price change':p.ranking==='gainers'?'price gains':p.ranking==='losers'?'price losses':p.ranking==='volume'?'volume':'market cap'
-    chart.caption=`${p.category?`Top ${b.length} by ${ranking}${scope?` among ${scope.scanned} scanned coins${scope.complete?'':` (${scope.order??'market cap'} leaders)`}`:''}. `:''}Bubble size: ${metricLabel(p.metric)}. Colour: ${p.window} price change.`
+    chart.caption=`${p.category?`Top ${b.length} by ${ranking}${scope?` among ${scope.scanned} scanned coins${scope.complete?'':` (${scope.order??'market cap'} leaders)`}`:''}. `:''}Bubble size: ${metricLabel(p.metric)} (minimum visible radius). Colour: ${p.window} price change.`
     return chart
   }
   if(chartType==='bar_race'||(chartType==='line'&&(p.coins||p.category))) {
     const list=raw?.seriesList
     if(!Array.isArray(list)||(p.coins?list.length!==p.coins.length:list.length>p.limit)||list.length<2||list.length>10)fail('Insufficient matching historical series.','DATA_UNAVAILABLE')
-    const normalized=list.map((s,i)=>{const values=numericSeries(s.values);return {id:String(s.id??s.label),label:String(s.label),values,timestamps:timestamps(s.timestamps,values.length),color:PALETTE[i%PALETTE.length],image:safeLogoUrl(s.image)}})
+    const normalized=list.map((s,i)=>{const values=numericSeries(s.values);return {id:String(s.id??s.label),name:String(s.name??s.label),label:String(s.label),values,timestamps:timestamps(s.timestamps,values.length),color:PALETTE[i%PALETTE.length],image:safeLogoUrl(s.image)}})
     const granularity=p.granularity??(p.days<=7?'4h':'1d')
     const step=({'1h':3600000,'4h':14400000,'12h':43200000,'1d':86400000})[granularity]
     const tolerance=Math.min(step/4,3600000)
@@ -181,12 +182,22 @@ export function buildChart(chartType:string,p:any,raw:any,template:any):any {
     if(common.length<2||!common.some((t,i)=>i>0&&t-common[i-1]===step))fail(`Not enough aligned ${granularity} observations for all requested assets.`,'DATA_UNAVAILABLE')
     chart.series=normalized.map((s,i)=>({label:s.label,color:s.color,image:s.image,values:common.map(t=>maps[i].get(t)!.v)}))
     chart.timestamps=common;chart.xLabels=common.map(dateLabel)
+    if(chartType==='line'&&p.comparisonMode==='relative'){
+      if(chart.series.some(s=>s.values[0]<=0))fail('Relative comparison requires positive starting values.','DATA_UNAVAILABLE')
+      chart.series=chart.series.map(s=>({...s,rawValues:s.values,values:s.values.map(v=>(v/s.values[0]-1)*100)}))
+      if(chart.series.some(s=>s.values.some(v=>!finite(v))))fail('Relative comparison could not be calculated from the available observations.','DATA_UNAVAILABLE')
+      chart.unit='pct';chart.comparisonUnit=p.metric==='coin_price'?'usd':'usdCompact'
+      const ranked=[...chart.series].sort((a,b)=>b.values.at(-1)-a.values.at(-1))
+      const margin=ranked[0].values.at(-1)-ranked[1].values.at(-1)
+      chart.winner=margin<.005?'Tie':`${ranked[0].label} wins`;chart.winnerMargin=margin
+    }
     if(chartType==='bar_race')chart.frames=common.map(t=>({label:dateLabel(t),items:normalized.map((s,i)=>({id:s.id,label:s.label,value:maps[i].get(t)!.v,color:s.color,image:s.image})).sort((a,b)=>b.value-a.value)}))
     const groupName=p.category?`${p.category==='global'?'Market':p.category} · `:''
     const names=normalized.map(s=>s.label).join(' vs ')
     chart.title=`${groupName}${p.category?'':chartType==='line'?`${names} · `:''}${metricLabel(p.metric)} ${chartType==='bar_race'?'race':'comparison'} · ${p.days}d`
     const gaps=common.some((t,i)=>i>0&&t-common[i-1]!==step)
-    chart.caption=`${p.category?`Today's ${list.length} category leaders`:`${normalized.map(s=>s.label).join(', ')}`} · ${metricLabel(p.metric)} · ${granularity} UTC buckets.${gaps?' Some intervals have no matching data.':''}`
+    chart.caption=`${p.category?`Today's ${list.length} category leaders`:`${normalized.map(s=>s.name===s.label?s.label:`${s.name} (${s.label})`).join(', ')}`} · ${metricLabel(p.metric)} · ${granularity} UTC buckets.${gaps?' Some intervals have no matching data.':''}`
+    if(chart.unit==='pct'){chart.title=`${names} · relative ${metricLabel(p.metric)} · ${p.days}d`;chart.caption+=` ${chart.winner}${chart.winner==='Tie'?'':` by ${chart.winnerMargin.toFixed(2)} percentage points`}.`}
     return chart
   }
   const series=numericSeries(raw?.series)

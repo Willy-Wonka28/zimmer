@@ -5,15 +5,15 @@ export const WINDOWS = ['1h', '24h', '7d', '14d', '30d', '200d', '1y']
 const text = (v: any) => typeof v === 'string' && v.trim().length > 0 && v.length <= 256
 const int = (v: any, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi
 const ids = (v: any) => Array.isArray(v) && v.length >= 2 && v.length <= 10 && v.every(text) && new Set(v).size === v.length
-const coinFields = { coinId: { type: 'string' }, coinQuery: { type: 'string', description: 'Exact coin name, symbol or ID; resolve with CoinGecko search before retrieval.' } }
-const groupFields = { coins: {type:'array', items:{type:'string'}, minItems:2,maxItems:10}, coinQueries:{type:'array',items:{type:'string'},minItems:2,maxItems:10}, category:{type:'string'}, limit:{type:'integer',minimum:2,maximum:10} }
+const coinFields = { coinId: { type: 'string' }, coinPlatform: {type:'string'}, coinQuery: { type: 'string', description: 'Exact coin name, symbol or ID; resolve with CoinGecko search before retrieval.' } }
+const groupFields = { coins: {type:'array', items:{type:'string'}, minItems:2,maxItems:10}, coinQueries:{type:'array',items:{type:'string'},minItems:2,maxItems:10}, coinPlatforms:{type:'object',additionalProperties:{type:'string'}}, category:{type:'string'}, limit:{type:'integer',minimum:2,maximum:10} }
 const enumField = (...values: string[]) => ({type:'string',enum:values})
 const days = {type:'integer',minimum:1,maximum:365}
 export const GRANULARITIES = ['1h','4h','12h','1d']
 export const RANKINGS = ['market_cap','volume','absolute_change','gainers','losers']
 const lineMetric = ['coin_price','coin_market_cap','coin_volume','holder_history','pool_volume']
 export const CHART_PARAM_SCHEMAS = {
-  line: { description:'USD price, market cap or rolling 24h total trading volume history for one coin or a group of explicit coins; holder history or daily DEX pool volume for an explicit network/address. No ecosystem-wide DEX volume or historical liquidity adapter.', fields:{...coinFields,...groupFields,granularity:enumField(...GRANULARITIES), metric:enumField(...lineMetric),days,network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'} } },
+  line: { description:'USD price, market cap or rolling 24h total trading volume history for one coin or a group of explicit coins; holder history or daily DEX pool volume for an explicit network/address. No ecosystem-wide DEX volume or historical liquidity adapter.', fields:{...coinFields,...groupFields,comparisonMode:enumField('relative','absolute'),granularity:enumField(...GRANULARITIES), metric:enumField(...lineMetric),days,network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'} } },
   bar_race: {description:'Historical horizontal bar race (the only racing visualization) of 2–10 coins, selected explicitly or by present-day market-cap category ranking. Historical USD price, market cap or rolling 24h trading volume; comparisons do not automatically imply a race.',fields:{...groupFields,days,granularity:enumField(...GRANULARITIES),metric:enumField('market_cap','price','volume')}},
   bubble: {description:'Animated snapshot, not a historical race, for 2–10 explicitly chosen coins or current category leaders ranked by market cap, volume, or price change, with real price change over the selected window; bubble size is current market cap or rolling 24h trading volume, not capital inflow/outflow.',fields:{...groupFields,window:enumField(...WINDOWS),ranking:enumField(...RANKINGS),metric:enumField('market_cap','volume')}},
   candlestick: {description:'Coin OHLC or specific on-chain pool OHLCV. Coin 4h candles use automatic granularity; 1h/1d may require paid access. Pool candles require network and exact pool address or unique lookup.',fields:{...coinFields,network:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'},timeframe:enumField('1h','4h','1d'),limit:{type:'integer',minimum:10,maximum:500}}},
@@ -30,14 +30,17 @@ export function validateChartRequest(chartType: any, p: any) {
     if (!Object.hasOwn(schema.fields,k)) errors.push(`Unsupported parameter: ${k}.`)
     else if (schema.fields[k].type==='string'&&!text(p[k])) errors.push(`Invalid ${k}.`)
   }
+  if(p.coinPlatform!==undefined&&!text(p.coinQuery))errors.push('Coin platform requires a coin lookup query.')
+  if(p.coinPlatforms!==undefined&&(!Array.isArray(p.coinQueries)||!p.coinPlatforms||typeof p.coinPlatforms!=='object'||Array.isArray(p.coinPlatforms)||Object.entries(p.coinPlatforms).some(([q,v])=>!p.coinQueries.includes(q)||!text(v))))errors.push('Coin platforms must qualify named lookup queries.')
   if (chartType==='line') {
     if (!lineMetric.includes(p.metric)) errors.push('Requested historical metric is not supported.')
     if (!int(p.days,1,365)) errors.push('History must be 1–365 days.')
     const multi=p.coins!==undefined||p.coinQueries!==undefined||p.category!==undefined
     if (multi) {
-      if (!group(p)||!['coin_price','coin_market_cap','coin_volume'].includes(p.metric)||p.coinId!==undefined||p.coinQuery!==undefined||p.network!==undefined||p.tokenAddress!==undefined||p.poolAddress!==undefined||p.poolQuery!==undefined||p.poolDex!==undefined) errors.push('Historical comparison requires a valid coin group and market metric.')
+      if (!group(p)||!['coin_price','coin_market_cap','coin_volume'].includes(p.metric)||p.coinId!==undefined||p.coinQuery!==undefined||p.coinPlatform!==undefined||p.network!==undefined||p.tokenAddress!==undefined||p.poolAddress!==undefined||p.poolQuery!==undefined||p.poolDex!==undefined) errors.push('Historical comparison requires a valid coin group and market metric.')
       if(p.granularity!==undefined&&!GRANULARITIES.includes(p.granularity))errors.push('Unsupported comparison granularity.')
-    } else if(p.limit!==undefined||p.granularity!==undefined) errors.push('Unexpected group parameters for a single series.')
+      if(p.comparisonMode!==undefined&&!['relative','absolute'].includes(p.comparisonMode))errors.push('Unsupported comparison mode.')
+    } else if(p.limit!==undefined||p.granularity!==undefined||p.comparisonMode!==undefined||p.coinPlatforms!==undefined) errors.push('Unexpected group parameters for a single series.')
     else if (p.metric==='holder_history') {
       if (!text(p.network)||!((text(p.tokenAddress)&&p.coinId===undefined&&p.coinQuery===undefined)||(p.tokenAddress===undefined&&single(p)))||![7,30].includes(p.days)||p.poolAddress!==undefined||p.poolQuery!==undefined||p.poolDex!==undefined) errors.push('Holder history requires a network, token address or coin lookup, and 7 or 30 days.')
     } else if (p.metric==='pool_volume') {
@@ -63,7 +66,7 @@ export function validateChartRequest(chartType: any, p: any) {
   return {ok:errors.length===0,errors}
 }
 export function chartParamsJsonSchema() {
-  return {type:'object', description:'Chart-specific parameters; see capability catalogue for required combinations.',properties:{...coinFields,...groupFields,days,metric:enumField(...new Set([...lineMetric,'market_cap','price','volume'])),window:enumField(...WINDOWS),granularity:enumField(...GRANULARITIES),ranking:enumField(...RANKINGS),network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'},timeframe:enumField('1h','4h','1d'),limit:{type:'integer',minimum:2,maximum:500}},additionalProperties:false}
+  return {type:'object', description:'Chart-specific parameters; see capability catalogue for required combinations.',properties:{...coinFields,...groupFields,comparisonMode:enumField('relative','absolute'),days,metric:enumField(...new Set([...lineMetric,'market_cap','price','volume'])),window:enumField(...WINDOWS),granularity:enumField(...GRANULARITIES),ranking:enumField(...RANKINGS),network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'},timeframe:enumField('1h','4h','1d'),limit:{type:'integer',minimum:2,maximum:500}},additionalProperties:false}
 }
 /** Registered deterministic data adapter for a validated plan. This is routing,
  * not intent inference. A model-selected adapter must match this contract. */
