@@ -41,14 +41,14 @@ test('default race granularity and explicit granularity are deterministic',()=>{
   assert.equal(plan('plan_bar_race',{...p,days:30,granularity:'12h'}).params.granularity,'12h')
   assert.throws(()=>plan('plan_bar_race',{...p,days:30,granularity:'5m'}),/granularity/)
 })
-test('unspecified group count defaults to ten and is disclosed in chat; named assets are preserved',async()=>{
+test('unspecified group count defaults to ten without implementation jargon; named assets are preserved',async()=>{
   const p=plan('plan_bubble',{category:'Solana Ecosystem',metric:'market_cap',window:'7d',ranking:'absolute_change'})
   assert.equal(p.params.limit,10);assert.equal(p.defaultedLimit,true)
   assert.equal(plan('plan_bubble',{category:'Solana Ecosystem',limit:4,metric:'market_cap',window:'7d'}).defaultedLimit,false)
   assert.equal(plan('plan_bar_race',{coinQueries:['SOL','ETH'],metric:'price',days:7}).params.limit,undefined)
   const {deps}=pipelineDeps();deps.llm={plan:async()=>p}
   const r=await createPipeline(deps).run({prompt:'Which Solana tokens are moving the most this week?',wallet:'w'})
-  assert.equal(r.ok,true);assert.equal(r.chart.bubbles.length,10);assert.match(r.text,/default limit: 10/);assert.doesNotMatch(r.chart.caption,/default limit/)
+  assert.equal(r.ok,true);assert.equal(r.chart.bubbles.length,10);assert.match(r.text,/Top 10/);assert.doesNotMatch(r.text,/default limit/);assert.doesNotMatch(r.chart.caption,/default limit/)
 })
 test('alternative visualizations retain metric and period; no extra model round',()=>{
   const r=plan('plan_bar_race',{coinQueries:['Solana','Bitcoin'],metric:'price',days:30,alternative:'A horizontal bar race fits historical rankings.'})
@@ -70,7 +70,7 @@ test('ecosystem movers use actual change magnitude and disclose bounded selectio
   const response=await run({coins:{markets:{get:async()=>rows}}})
   assert.deepEqual(response.markets.map(x=>x.id),['down','up']);assert.equal(response.scope.scanned,3)
   const raw=normalizeExecute('get_coin_bubbles',wrap(response),p)
-  assert.deepEqual(raw.bubbles.map(b=>b.x),[-30,20]);assert.match(buildChart('bubble',p,raw,undefined).caption,/3 scanned coins/)
+  assert.deepEqual(raw.bubbles.map(b=>b.x),[-30,20]);assert.match(buildChart('bubble',p,raw,undefined).caption,/3 coins scanned/)
 })
 test('asset lookup refuses ambiguous symbols and resolves exact name or ID',()=>{
   const rows=[{id:'jito-staked-sol',name:'Jito Staked SOL',symbol:'JITOSOL'},{id:'different',name:'Different token',symbol:'JITOSOL'}]

@@ -57,20 +57,40 @@ test('comparison planner supports relative defaults, explicit USD and canonical 
   assert.deepEqual(parsePlan(JSON.stringify({coins:['jupiter','solana'],metric:'market_cap',days:30}),'plan_bar_race').params.coins,['jupiter','solana'])
   assert.throws(()=>parsePlan(JSON.stringify({...base,coinPlatforms:{WIF:'Base'}}),'plan_comparison'),/Coin platforms/)
 })
-test('dark bubble gradients and animation share renderer, preserve size order and remain nonoverlapping',()=>{
+test('light bubble gradients and animation share renderer, preserve size order and remain nonoverlapping',()=>{
   const bubbles=Array.from({length:10},(_,i)=>({label:`C${i}`,r:10**(i/3),x:i%2?4:-3,y:0,image:'https://coin-images.coingecko.com/coins/images/1/large/coin.png'}))
   const chart={kind:'bubble',window:'7d',bubbles},scene=prepareChart(chart)
   const svg=scene.renderFrame({progress:1,motion:1}),other=scene.renderFrame({progress:1,motion:1.3})
-  assert.match(svg,/fill="#101010"/);assert.match(svg,/<radialGradient/);assert.match(svg,/#36e35b/);assert.match(svg,/#ef5a68/);assert.match(svg,/<image/);assert.notEqual(svg,other);assert.equal(animationDuration(chart),4000)
+  assert.match(svg,/fill="#ffffff"/);assert.match(svg,/<radialGradient/);assert.match(svg,/#35b968/);assert.match(svg,/#df6473/);assert.match(svg,/<image/);assert.notEqual(svg,other);assert.equal(animationDuration(chart),4000)
   assert.match(scene.renderFrame({surface:'footer'}),/Powered by/)
   const {left,right,top,bottom}=scene.layout,packed=packBubbles(bubbles.map(b=>b.r),right-left,bottom-top)
   assert.ok(packed[9].r>packed[0].r)
   for(const a of packed)for(const b of packed)if(a.i!==b.i)assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>=a.r+b.r)
   for(const a of packed)assert.equal(scene.hitTest(a.x+left,a.y+top,1,1)?.index,a.i)
 })
-test('model-supplied group limit ten still discloses default policy',async()=>{
+test('model-supplied group limit ten has a concise caption',async()=>{
   const fake=createFakeMcp(),plan=parsePlan(JSON.stringify({category:'Solana',limit:10,window:'7d',metric:'market_cap'}),'plan_bubble')
   const {deps}=pipelineDeps({mcpClient:fake,llm:{plan:async()=>plan}})
   const result=await createPipeline({...deps,mcpClient:fake,llm:{plan:async()=>plan}}).run({prompt:'Solana bubbles',wallet:'test'})
-  assert.equal(result.ok,true);assert.match(result.text,/default and maximum limit: 10/)
+  assert.equal(result.ok,true);assert.doesNotMatch(result.text,/default|maximum|minimum visible/);assert.match(result.text,/Top 10/)
+})
+
+test('holder metadata comes from the requested contract and never exposes an address as the title',async()=>{
+  const p={metric:'holder_history',network:'solana',tokenAddress:'fixture-address',days:7}
+  const run=new Function('return '+codeForTool('get_token_holders_chart',p))()
+  const holders=[[Date.UTC(2026,0,1),100],[Date.UTC(2026,0,2),95]]
+  const client={onchain:{networks:{tokens:{holdersChart:{get:async()=>({data:{attributes:{token_holders_list:holders}}})},getAddress:async()=>({data:{attributes:{address:p.tokenAddress,name:'Jupiter',symbol:'JUP',image_url:'https://coin-images.coingecko.com/coins/images/1/large/jup.png'}}})}}}}
+  const raw=normalizeExecute('get_token_holders_chart',wrap(await run(client)),p)
+  const chart=buildChart('line',p,raw,undefined)
+  assert.match(chart.title,/Jupiter holder count/);assert.equal(chart.caption,'Jupiter holders fell 5% over 7 days.');assert.match(chart.image,/jup.png/)
+  client.onchain.networks.tokens.getAddress=async()=>{throw Error('metadata unavailable')}
+  const missing=buildChart('line',p,normalizeExecute('get_token_holders_chart',wrap(await run(client)),p),undefined)
+  assert.match(missing.title,/Token holder count/);assert.doesNotMatch(missing.title,/fixture-address/)
+})
+test('category names and actual scan count make concise chart captions',()=>{
+  const p={category:'solana-ecosystem',limit:10,window:'7d',metric:'market_cap',ranking:'absolute_change'}
+  const bubbles=Array.from({length:10},(_,i)=>({label:`C${i}`,x:i-5,r:i+1}))
+  const chart=buildChart('bubble',p,{categoryName:'Solana Ecosystem',bubbles,scope:{scanned:300}},undefined)
+  assert.equal(chart.caption,'Top 10 Solana Ecosystem movers · 7d · 300 coins scanned.')
+  assert.doesNotMatch(chart.title,/solana-ecosystem/);assert.doesNotMatch(chart.caption,/default|radius|UTC buckets/)
 })
