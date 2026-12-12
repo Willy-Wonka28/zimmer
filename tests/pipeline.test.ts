@@ -41,7 +41,7 @@ test('web front door: the model plans once, then the backend resolves and execut
   // One planning call, with the discovered upstream catalogue and adapters.
   assert.equal(deps.llm.calls.length, 1)
   assert.ok(deps.llm.calls[0].catalogue.upstream.some((t: any) => t.name === 'execute'))
-  assert.equal(deps.llm.calls[0].catalogue.adapters.length, 10)
+  assert.equal(deps.llm.calls[0].catalogue.adapters.length, 11)
 
   // The caption is computed in code, not written by a second LLM call.
   assert.equal(r.caption, 'Solana market cap increased by 45% over the observed period.')
@@ -218,12 +218,12 @@ test('a malformed plan is rejected at the parser boundary', async () => {
     apiKeys: ['k'],
     model: 'test',
     fetchImpl: (async () =>
-      new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name:'submit_plan', arguments:'{"action":"generate_chart"}' } }] } }] }), {
+      new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name:'plan_history', arguments:'{}' } }] } }] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })) as any,
   })
-  await assert.rejects(() => (llm as any).plan('x', { upstream: [], adapters: [] }), /Invalid chart plan/)
+  await assert.rejects(() => (llm as any).plan('x', { upstream: [], adapters: [{name:'get_coin_market_chart'},{name:'resolve_coin'}] }), /Missing required fields/)
 })
 
 test('dependent token and pool lookups execute without another model call',async()=>{

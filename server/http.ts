@@ -3,6 +3,7 @@
  * Dependency-free (Node http). All business logic stays in the shared pipeline.
  */
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -178,19 +179,24 @@ export function createApp(opts: any = {}) {
           })
         }
 
-        log.info('chat.request', { wallet: mask(wallet), prompt: preview(prompt, 160), hasChartType: Boolean(body.chartType) })
+        const requestId=randomUUID()
+        log.info('chat.request', { request_id:requestId,wallet: mask(wallet), prompt: preview(prompt, 160), hasChartType: Boolean(body.chartType) })
         const result = await pipeline.run({
           prompt,
           wallet,
           surface: 'web',
+          requestId,
         })
         log.info('chat.result', {
+          request_id:requestId,
           wallet: mask(wallet),
           kind: result.kind,
           ok: result.ok,
           remaining: result.remaining,
           chartType: (result as any).chartType ?? result.chart?.kind ?? null,
           source: (result as any).dataSource ?? null,
+          code: result.code ?? null,
+          ...(result.ok?{}:{error:result.text??result.errors}),
         })
 
         return json(res, result.kind==='invalid'?400:200, result)
@@ -226,7 +232,7 @@ export function createApp(opts: any = {}) {
             }
             buf=await exportJobs.get(key)
           }
-        }catch(err){log.warn('export.failed',{id,format,error:String(err)});return json(res,503,{ok:false,error:`${format.toUpperCase()} export failed. The chart is still available.`})}
+        }catch(err){log.warn('export.failed',{id,format,error:err});return json(res,503,{ok:false,error:`${format.toUpperCase()} export failed. The chart is still available.`})}
         res.writeHead(200,{'content-type':format==='mp4'?'video/mp4':'image/gif','content-disposition':`inline; filename="${id}.${format}"`,'cache-control':'no-cache',...corsHeaders()})
         return res.end(buf)
       }

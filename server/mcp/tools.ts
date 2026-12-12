@@ -25,7 +25,7 @@ export function zimmerToolDefinitions() {
             type: 'string',
             enum: [...CHART_TYPES],
             description:
-              'bar_race = historical multi-coin race; bubble = current coin snapshot with price change; line = historical metric; candlestick = coin OHLC or explicit pool OHLCV.',
+              'bar_race = historical multi-coin race; bubble = current coin snapshot with price change; line = single or multi-asset historical metric; candlestick = coin OHLC or explicit pool OHLCV.',
           },
           params: chartParamsJsonSchema(),
           title: { type: 'string', description: 'Optional human-readable chart title.' },

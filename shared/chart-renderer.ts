@@ -3,14 +3,14 @@
 import { packBubbles } from './bubble-layout.ts'
 
 export const CANVAS = { width: 640, height: 360 } as const
-export const RENDER_VERSION = 'shared-svg-v1'
+export const RENDER_VERSION = 'shared-svg-v2'
 export const FONT = 'Inter'
 export const VALUE_FONT = 'Instrument Serif'
 export const BRAND_FONT = 'Instrument Serif'
 export const ATTRIBUTION_IMAGE = '/brand/coingecko-api-lockup.png'
 const C: Record<string, string> = {
   blue: '#3554f5', violet: '#7c4dff', indigo: '#4338ca', orange: '#b45309', cyan: '#0e7490',
-  pink: '#e8488a', teal: '#16c79a', up: '#0f9f78', down: '#e0475b', ink: '#0e1116',
+  purple: '#9333b8', amber: '#a16207', slate: '#475569', pink: '#b83280', teal: '#0f766e', up: '#0f9f78', down: '#e0475b', ink: '#0e1116',
   muted: '#5a6170', faint: '#707787', line: '#e7e6ec', bg: '#ffffff', pinkSoft: '#fde9f1',
 }
 export type RaceItem = { id?: string; label?: string; value: number; color?: string; image?: string }
@@ -97,7 +97,7 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
   const narrow=width<500, race=chart.kind==='bar'&&!!chart.frames?.length, bubble=chart.kind==='bubble', dynamic=race||bubble
   const height=opts.logicalHeight??(narrow?Math.max(340,race?210+Math.max(2,chart.frames?.[0]?.items?.length??2)*22:340):CANVAS.height)
   const footerH=36,bodyHeight=height-footerH
-  const layout:Layout={width,height,bodyHeight,left:narrow?14:20,right:width-(race||bubble?20:narrow?60:66),top:narrow?137:92,bottom:bodyHeight-(chart.series?.length&&chart.series.length>1&&!race&&!bubble?57:39)}
+  const layout:Layout={width,height,bodyHeight,left:narrow?14:20,right:width-(race||bubble?20:narrow?60:66),top:narrow?137:92,bottom:bodyHeight-(chart.series?.length&&chart.series.length>1&&!race&&!bubble?39+Math.ceil(chart.series.length/(narrow?2:4))*18:39)}
   const {left,right,top,bottom}=layout,pw=right-left,ph=bottom-top
   const id=String(opts.idPrefix??'zimmer').replace(/[^a-zA-Z0-9_-]/g,'')||'zimmer'
   const values=chart.values??chart.series?.[0]?.values??[]
@@ -124,7 +124,7 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
     let art=ticks.map(t=>line(left,y(t),right,y(t),C.line,'stroke-dasharray="2 4"')+txt(width-16,y(t)+3,formatValue(t,unit,true),{font:VALUE_FONT,size:12,fill:C.faint,anchor:'end'})).join('')
     const indices=[...new Set([0,Math.floor((n-1)/2),n-1])]
     art+=indices.map((i,j)=>txt(j===0?left:j===indices.length-1?right:x(i),bottom+17,dateLabel(labels[i]??'',narrow),{size:narrow?8.5:10,fill:C.faint,anchor:j===0?'start':j===indices.length-1?'end':'middle'})).join('')
-    if(series.length>1){let lx=left;for(let i=0;i<series.length;i++){const name=shortLabel(series[i].label??'Series',18);art+=line(lx,bottom+34,lx+10,bottom+34,colors[i],'stroke-width="2.5" stroke-linecap="round"')+txt(lx+15,bottom+37,name,{size:10,fill:C.muted});lx+=Math.max(65,name.length*5.5+30)}}
+    if(series.length>1){const cols=narrow?2:4,cell=pw/cols;for(let i=0;i<series.length;i++){const lx=left+(i%cols)*cell,ly=bottom+34+Math.floor(i/cols)*18;const name=shortLabel(series[i].label??'Series',Math.max(4,Math.floor((cell-20)/5.8)));art+=line(lx,ly,lx+10,ly,colors[i],'stroke-width="2.5" stroke-linecap="round"')+txt(lx+15,ly+3,name,{size:10,fill:C.muted})}}
     return art
   })()
   const bodyFooter=(()=>{
@@ -133,13 +133,14 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
   })()
   function header(progress:number){
     const r=race?raceState(chart,progress):null, leader=r?.items.reduce<RaceItem|undefined>((best,it)=>!best||it.value>best.value?it:best,undefined)
-    const headline=bubble?`${bubbles.length} coins`:race?formatValue(leader?.value,unit):formatValue(last,unit)
-    const secondary=bubble?`${chart.window??'24h'} price change`:race?`${leader?.label??''} · leader`:change===null?'Change unavailable':`${change>0?'+':''}${change.toFixed(1)}% over period`
+    const comparison=!race&&!bubble&&series.length>1
+    const headline=comparison?`${series.length} assets`:bubble?`${bubbles.length} coins`:race?formatValue(leader?.value,unit):formatValue(last,unit)
+    const secondary=comparison?'Compared in '+(unit==='pct'?'%':'USD'):bubble?`${chart.window??'24h'} price change`:race?`${leader?.label??''} · leader`:change===null?'Change unavailable':`${change>0?'+':''}${change.toFixed(1)}% over period`
     const maxTitle=Math.max(15,Math.floor((narrow?width-2*left:width*.63-left-(chart.image?22:0))/8.2))
     const title=chart.title??'Zimmer chart',img=logo(chart.image,left+8,24,8,`${id}-asset`),titleX=left+(img?23:0)
     let art=img+txt(titleX,29,shortLabel(title,maxTitle),{size:16,weight:600})+txt(left,45,chart.source??'',{size:10.5,fill:C.faint})
     const valueY=narrow?74:29, secondaryY=narrow?90:45
-    art+=txt(width-left,valueY,headline,{font:bubble?FONT:VALUE_FONT,size:bubble?16:24,anchor:'end'})+txt(width-left,secondaryY,secondary,{size:10,anchor:'end',fill:race||bubble||change===null?C.muted:change>=0?C.up:C.down,weight:500})
+    art+=txt(width-left,valueY,headline,{font:bubble||comparison?FONT:VALUE_FONT,size:bubble||comparison?16:24,anchor:'end'})+txt(width-left,secondaryY,secondary,{size:10,anchor:'end',fill:race||bubble||comparison||change===null?C.muted:change>=0?C.up:C.down,weight:500})
     if(chart.insight?.sharpMove){const label=`SHARP MOVE${valid(chart.insight.maxCandleMovePct)?` · ${chart.insight.maxCandleMovePct}%`:''}`,w=label.length*5.3+12,pillX=width-left-w,pillY=narrow?93:50;art+=`<rect x="${num(pillX)}" y="${pillY}" width="${num(w)}" height="16" rx="4" fill="${C.pinkSoft}"/>`+txt(pillX+w/2,pillY+11,label,{size:9,weight:600,fill:C.down,anchor:'middle'})}
     // Insight/caption is not the chat-only alternative explanation. Preserve all
     // text in a width-bounded display line rather than allowing overlap.
