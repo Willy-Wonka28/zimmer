@@ -15,9 +15,8 @@ import { createCoinGeckoMcpClient } from './mcp/client.ts'
 import { createLlm } from './llm/openrouter.ts'
 import { createSolanaPaymentVerifier } from './payments/solana.ts'
 import { paymentPlans } from './payments/plans.ts'
-import { renderGif } from './export/gif.ts'
-import { renderMp4 } from './export/mp4.ts'
-import { resolveChartImagesForRaster } from './export/images.ts'
+import { runExportJob } from './export/job.ts'
+import { RENDER_VERSION } from '../shared/chart-renderer.ts'
 import { buildEmbedSnippet } from './export/snippet.ts'
 import { createPersistence } from './storage.ts'
 import { loadConfig, hasRealKey } from './config.ts'
@@ -34,6 +33,9 @@ const MIME = {
   '.avif': 'image/avif',
   '.json': 'application/json; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.otf': 'font/otf',
+  '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8',
 }
 
 /**
@@ -208,18 +210,24 @@ export function createApp(opts: any = {}) {
         if(!artifact)return json(res,404,{ok:false,error:'Chart not found.'})
         const format=url.searchParams.get('format')??'gif'
         if(!['gif','mp4'].includes(format))return json(res,400,{ok:false,error:'Unsupported export format.'})
-        let buf=artifact[format]
+        let buf=artifact.exportVersion===RENDER_VERSION?artifact[format]:undefined
         try{
           if(!buf){
-            const key=`${id}:${format}`
+            const key=`${id}:${format}:${RENDER_VERSION}`
             if(!exportJobs.has(key)){
-              if(exportJobs.size>=3)return json(res,503,{ok:false,error:'Export service is busy. Try again shortly.'})
-              exportJobs.set(key,(async()=>{const chart=await resolveChartImagesForRaster(artifact.chart);const media=format==='mp4'?await renderMp4(chart,artifact.attribution):renderGif(chart,artifact.attribution);const current=artifacts.get(id)??artifact;artifacts.set(id,{...current,[format]:media});return media})().finally(()=>exportJobs.delete(key)))
+              if(exportJobs.size>=1)return json(res,503,{ok:false,error:'Export service is busy. Try again shortly.'})
+              exportJobs.set(key,(async()=>{
+                const media=await runExportJob(artifact.chart,artifact.attribution,format as 'gif'|'mp4')
+                const current=artifacts.get(id)??artifact
+                const previous=current.exportVersion===RENDER_VERSION?current:{...current,gif:undefined,mp4:undefined}
+                artifacts.set(id,{...previous,[format]:media,exportVersion:RENDER_VERSION})
+                return media
+              })().finally(()=>exportJobs.delete(key)))
             }
             buf=await exportJobs.get(key)
           }
         }catch(err){log.warn('export.failed',{id,format,error:String(err)});return json(res,503,{ok:false,error:`${format.toUpperCase()} export failed. The chart is still available.`})}
-        res.writeHead(200,{'content-type':format==='mp4'?'video/mp4':'image/gif','content-disposition':`inline; filename="${id}.${format}"`,'cache-control':'public, max-age=300',...corsHeaders()})
+        res.writeHead(200,{'content-type':format==='mp4'?'video/mp4':'image/gif','content-disposition':`inline; filename="${id}.${format}"`,'cache-control':'no-cache',...corsHeaders()})
         return res.end(buf)
       }
 
@@ -302,19 +310,25 @@ async function handleMcp(mcp: any, rpc: any, wallet: string) {
 
 /** Memory cache with a durable (DATA_DIR) backing store for finished charts. */
 function createArtifactStore(persistence) {
-  const cache = new Map()
+  const cache=new Map<string,any>()
+  const MAX_ENTRIES=32,MAX_MEDIA_BYTES=24*1024*1024
+  function remember(id:string,artifact:any){
+    cache.delete(id);cache.set(id,artifact)
+    // With a volume, evicted charts (and media) can be read back. Without a
+    // volume preserve chart metadata but drop old media to bound RAM.
+    if(persistence?.enabled){while(cache.size>MAX_ENTRIES)cache.delete(cache.keys().next().value)}
+    let bytes=0;for(const a of cache.values())bytes+=(a.gif?.length??0)+(a.mp4?.length??0)
+    for(const [key,a] of cache){
+      if(bytes<=MAX_MEDIA_BYTES)break
+      const media=(a.gif?.length??0)+(a.mp4?.length??0);if(!media)continue
+      bytes-=media
+      if(persistence?.enabled)cache.delete(key)
+      else cache.set(key,{...a,gif:undefined,mp4:undefined})
+    }
+  }
   return {
-    set(id, artifact) {
-      cache.set(id, artifact)
-      if (persistence?.enabled) persistence.writeArtifact(id, artifact)
-    },
-    get(id) {
-      const hit = cache.get(id)
-      if (hit) return hit
-      const fromDisk = persistence?.enabled ? persistence.readArtifact(id) : null
-      if (fromDisk) cache.set(id, fromDisk)
-      return fromDisk
-    },
+    set(id,artifact){if(persistence?.enabled)persistence.writeArtifact(id,artifact);remember(id,artifact)},
+    get(id){const hit=cache.get(id);if(hit){cache.delete(id);cache.set(id,hit);return hit}const stored=persistence?.enabled?persistence.readArtifact(id):null;if(stored)remember(id,stored);return stored},
   }
 }
 

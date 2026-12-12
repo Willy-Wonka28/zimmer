@@ -15,6 +15,7 @@ export type ChatResponse = {
   code?: string
   caption?: string
   chart?: ChartSpec
+  alternativeMessage?: string
   attribution?: Attribution
   embed?: string
   remaining?: number

@@ -24,7 +24,7 @@ export default function Embed({ id }: { id: string }) {
   },[id])
   if(!spec)return <div role="status" className="p-5 text-sm text-muted">{error||'Loading chart…'}</div>
   return <main className="min-h-screen bg-white text-ink">
-    <div className="p-3 sm:p-4"><LiveChart chart={spec.chart} replayKey={replay}/></div>
+    <div><LiveChart chart={spec.chart} replayKey={replay}/></div>
     <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-2 text-xs text-muted">
       <span>{error||spec.stale?'Showing last available data.':spec.lastFetchedAt?'Updated '+new Date(spec.lastFetchedAt).toISOString().slice(0,16).replace('T',' ')+' UTC':'Snapshot'}</span>
       <button className="btn btn-secondary px-2 py-1" onClick={()=>setReplay(v=>v+1)}>Replay</button>

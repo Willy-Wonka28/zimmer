@@ -7,65 +7,23 @@
  */
 import gifenc from 'gifenc'
 
-import { renderChartSvg } from './chart-svg.ts'
-import { composeOverlay, composeReveal, rasterizeSvg } from './raster.ts'
+import { createFrameSource } from './frames.ts'
 
-const { GIFEncoder, applyPalette, quantize } = gifenc as {
-  GIFEncoder: (options?: any) => any
-  applyPalette: (rgba: Uint8Array, palette: number[][], format?: string) => Uint8Array
-  quantize: (rgba: Uint8Array, maxColors: number, options?: any) => number[][]
-}
+const { GIFEncoder, applyPalette, quantize } = gifenc
 
-// Sized for an embeddable card: crisp at 720px without spending >10s of CPU on
-// every first render (the /api/chat request has to answer inside proxy limits).
-const GIF_WIDTH = 640
-const GIF_FPS = 10
-const GIF_FRAMES = 20
-
-/** @param {any} chart full chart spec (falls back to `{ values }` for tests) */
+/** 640px / 10 fps, matching the common 2s or 6s animation timeline. */
 export function renderGif(chart: any = {}, attribution?: any, opts: { width?: number; frames?: number; fps?: number } = {}) {
-  const width = opts.width ?? GIF_WIDTH
-  const race = chart?.kind === 'bar' && Array.isArray(chart?.frames) && chart.frames.length > 1
-  const frames = opts.frames ?? (race ? 60 : GIF_FRAMES)
-  const fps = opts.fps ?? GIF_FPS
-  const delay = Math.round(1000 / fps)
-
-  // Rasterise the static chart and the series once; animate by masking the
-  // series layer. This keeps export fast and the artwork crisp.
-  const background = rasterizeSvg(renderChartSvg(chart, attribution, { layer: 'background' }), width, '#fcfbfc')
-  const series = rasterizeSvg(renderChartSvg(chart, attribution, { layer: 'series' }), width)
-  const finalPixels = composeReveal(background, series, 1)
-  // A bar race changes its artwork each frame; a wipe would show only the last
-  // frame. Step through the race frames instead.
-  const palette = quantize(finalPixels, 256, { format: 'rgb565' })
-  const gif = GIFEncoder()
-
-  for (let i = 0; i < frames; i++) {
-    const t = i / Math.max(1,frames - 1)
-    // Hold the finished chart for the last ~15% of the clip.
-    const reveal = Math.min(1, t / 0.85)
-    let pixels: Uint8Array
-    if (i === frames - 1) {
-      pixels = finalPixels
-    } else if (race) {
-      const stepped = rasterizeSvg(
-        renderChartSvg(chart, attribution, { layer: 'full', progress: reveal }),
-        width,
-      )
-      pixels = stepped.pixels
-    } else {
-      pixels = composeReveal(background, series, easeOutCubic(reveal))
-    }
-    const index = applyPalette(pixels, palette, 'rgb565')
-    gif.writeFrame(index, background.width, background.height, { palette, delay, repeat: 0 })
+  const width=opts.width??640, fps=opts.fps??10
+  const source=createFrameSource(chart,attribution,width)
+  const frames=opts.frames??Math.round(source.duration/1000*fps)
+  const delay=Math.round(1000/fps)
+  const palette=quantize(source.final,256,{format:'rgb565'}),gif=GIFEncoder()
+  for(let i=0;i<frames;i++){
+    const pixels=source.frame(frames===1?1:i/(frames-1))
+    gif.writeFrame(applyPalette(pixels,palette,'rgb565'),source.width,source.height,{palette,delay,repeat:0})
   }
-
   gif.finish()
   return Buffer.from(gif.bytes())
-}
-
-function easeOutCubic(t: number) {
-  return 1 - (1 - t) ** 3
 }
 
 /**

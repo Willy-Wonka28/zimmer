@@ -5,5 +5,6 @@ export type Message = {
   status?: string
   phase?: 'fetching' | 'streaming' | 'done'
   chart?: import('./charts').ChartSpec
+  alternativeMessage?: string
   decline?: boolean
 }

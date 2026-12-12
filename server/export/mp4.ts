@@ -14,16 +14,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 
-import { renderChartSvg } from './chart-svg.ts'
-import { composeOverlay, composeReveal, rasterizeSvg } from './raster.ts'
+import { createFrameSource } from './frames.ts'
 
 // 720p/24fps is plenty for a chart clip and keeps inline generation fast enough
 // for the chat request (Railway's edge returns 502 when a request stalls).
 const W = 1280
-const H = 720
 const FPS = 24
-const FRAMES = 48
-const REVEAL = 0.8
 
 const require = createRequire(import.meta.url)
 
@@ -51,11 +47,16 @@ export async function renderMp4(
   attribution?: any,
   opts: { width?: number; height?: number; frames?: number; fps?: number } = {},
 ): Promise<Buffer> {
-  const width = opts.width ?? W
-  const height = opts.height ?? H
-  const race = chart?.kind === 'bar' && Array.isArray(chart?.frames) && chart.frames.length > 1
-  const frames = opts.frames ?? (race ? 144 : FRAMES)
-  const fps = opts.fps ?? FPS
+  const width=opts.width??W
+  const source=createFrameSource(chart,attribution,width)
+  const height=source.height
+  if(width%2||height%2||(opts.height!==undefined&&opts.height!==height))throw new Error('MP4 export requires an even 16:9 canvas')
+  const fps=opts.fps??FPS
+  // Dynamic frames carry different bar ranks or growing circles. Rasterize
+  // those at 15fps and encode a 24fps stream by duplicating frames. Ordinary
+  // charts reuse two cached raster layers and render at the full frame rate.
+  const inputFps=opts.fps??(source.dynamic?15:FPS)
+  const frames=opts.frames??Math.round(source.duration/1000*inputFps)
   const ffmpeg = resolveFfmpegPath()
   const dir = await mkdtemp(join(tmpdir(), 'zimmer-mp4-'))
   const out = join(dir, 'chart.mp4')
@@ -67,10 +68,12 @@ export async function renderMp4(
     '-f', 'rawvideo',
     '-pixel_format', 'rgba',
     '-video_size', `${width}x${height}`,
-    '-framerate', String(fps),
+    '-framerate', String(inputFps),
     '-i', 'pipe:0',
     '-c:v', 'libx264',
     '-preset', 'veryfast',
+    '-threads', '1',
+    '-r', String(fps),
     '-crf', '23',
     '-profile:v', 'high',
     '-pix_fmt', 'yuv420p',
@@ -79,84 +82,43 @@ export async function renderMp4(
     out,
   ]
 
+  let proc:ReturnType<typeof spawn>|undefined
+  let timeout:ReturnType<typeof setTimeout>|undefined
   try {
-    const proc = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'] })
-    let stderr = ''
-    proc.stderr?.on('data', (chunk) => {
-      if (stderr.length < 4000) stderr += String(chunk)
+    proc=spawn(ffmpeg,args,{stdio:['pipe','ignore','pipe']})
+    const child=proc
+    timeout=setTimeout(()=>child.kill('SIGKILL'),50_000)
+    let stderr=''
+    child.stderr?.on('data',chunk=>{if(stderr.length<4000)stderr+=String(chunk)})
+    // A closed stdin is propagated via the write callback; avoid unhandled
+    // EPIPE events while the child exits or is timed out.
+    child.stdin?.on('error',()=>{})
+    const exited=new Promise<void>((resolve,reject)=>{
+      child.once('error',err=>reject(humanize(err,ffmpeg)))
+      child.once('close',code=>code===0?resolve():reject(new Error(`ffmpeg exited ${code}: ${stderr.trim().slice(0,500)||'no output'}`)))
     })
-
-    const exited = new Promise<void>((resolve, reject) => {
-      proc.once('error', (err) => reject(humanize(err, ffmpeg)))
-      proc.once('close', (code) => {
-        if (code === 0) resolve()
-        else reject(new Error(`ffmpeg exited ${code}: ${stderr.trim().slice(0, 500) || 'no output'}`))
-      })
-    })
-
-    const background = rasterizeSvg(
-      renderChartSvg(chart, attribution, { layer: 'background', width, height }),
-      width,
-      '#fcfbfc',
-    )
-    const series = rasterizeSvg(renderChartSvg(chart, attribution, { layer: 'series', width, height }), width)
-
-    for (let frame = 0; frame < frames; frame++) {
-      const t = frame / Math.max(1,frames - 1)
-      const reveal = Math.min(1, t / REVEAL)
-      let rgba: Uint8Array
-      if (race) {
-        const stepped = rasterizeSvg(
-          renderChartSvg(chart, attribution, {
-            layer: 'full',
-            progress: reveal,
-            width,
-            height,
-          }),
-          width,
-        )
-        rgba = stepped.pixels
-      } else {
-        rgba = composeReveal(background, series, easeOutCubic(reveal))
-      }
-      const pixels = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength)
-      await writeFrame(proc, pixels)
+    void exited.catch(()=>{})
+    for(let i=0;i<frames;i++){
+      const rgba=source.frame(frames===1?1:i/(frames-1))
+      await writeFrame(child,Buffer.from(rgba.buffer,rgba.byteOffset,rgba.byteLength))
     }
-    proc.stdin.end()
+    child.stdin?.end()
     await exited
 
     const mp4 = await readFile(out)
     if (!isMp4(mp4)) throw new Error('ffmpeg produced an invalid MP4')
     return mp4
   } finally {
+    if(timeout)clearTimeout(timeout)
+    if(proc&&proc.exitCode===null)proc.kill('SIGKILL')
     await rm(dir, { recursive: true, force: true })
   }
 }
 
-function writeFrame(proc: any, pixels: Buffer): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (proc.exitCode !== null || proc.stdin.destroyed) {
-      reject(new Error('ffmpeg closed before the last frame'))
-      return
-    }
-    if (proc.stdin.write(pixels)) {
-      resolve()
-      return
-    }
-    const cleanup = () => {
-      proc.stdin.off('drain', onDrain)
-      proc.off('close', onClose)
-    }
-    const onDrain = () => {
-      cleanup()
-      resolve()
-    }
-    const onClose = () => {
-      cleanup()
-      reject(new Error('ffmpeg closed while writing frames'))
-    }
-    proc.stdin.once('drain', onDrain)
-    proc.once('close', onClose)
+function writeFrame(proc:any,pixels:Buffer):Promise<void>{
+  return new Promise((resolve,reject)=>{
+    if(proc.exitCode!==null||!proc.stdin||proc.stdin.destroyed){reject(new Error('ffmpeg closed before the last frame'));return}
+    proc.stdin.write(pixels,(err?:Error|null)=>err?reject(err):resolve())
   })
 }
 
@@ -177,6 +139,3 @@ export function isGif(buf: Buffer) {
   return Buffer.isBuffer(buf) && buf.length > 6 && buf.subarray(0, 6).toString('ascii').startsWith('GIF8')
 }
 
-function easeOutCubic(t: number) {
-  return 1 - (1 - t) ** 3
-}
