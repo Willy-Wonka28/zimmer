@@ -13,10 +13,9 @@
     "dev:server": "node --watch server/index.ts",
     "server": "node server/index.ts",
     "typecheck": "tsc -p app/tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
-    "build": "npm run typecheck && vite build app",
+    "build": "npm run fonts:prepare && npm run typecheck && vite build app",
     "preview": "vite preview app",
     "fonts:prepare": "node scripts/prepare-fonts.mjs",
-    "prebuild": "npm run fonts:prepare",
     "smoke:render": "node scripts/smoke-render.ts"
   },
   "dependencies": {
