@@ -19,41 +19,45 @@ export function useChartWidth() {
 }
 export function LiveChart({chart,compact=false,replayKey=0}:{chart:ChartSpec;compact?:boolean;replayKey?:number}) {
   const reduce=useReducedMotion(), id=useId(), {ref,width}=useChartWidth()
-  const artwork=useRef<HTMLDivElement>(null),progress=useRef(1)
+  const artwork=useRef<HTMLDivElement>(null),progress=useRef(1),motion=useRef(1)
   const pointer=useRef<{x:number;y:number}|null>(null)
   const [hit,setHit]=useState<Hit|null>(null)
   const scene=useMemo(()=>prepareChart(chart,{logicalWidth:width,idPrefix:id,logo:ATTRIBUTION_IMAGE,compact}),[chart,width,id,compact])
   const {layout}=scene
   useEffect(()=>{
     const el=artwork.current;if(!el)return
-    let raf=0,lastDraw=-Infinity,cancelled=false
+    let raf=0,lastDraw=-Infinity,cancelled=false,visible=true
+    const observer=new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting??true});observer.observe(el)
     setHit(null);pointer.current=null
-    const draw=(p:number)=>{
-      progress.current=p
-      if(scene.dynamic)el.innerHTML=scene.renderFrame({surface:'body',progress:p})
+    const draw=(p:number,m=p)=>{
+      progress.current=p;motion.current=m
+      if(scene.bubble){for(const state of scene.bubbleStates(p,m)){const group=el.querySelector(`[data-bubble-index="${state.index}"]`);group?.setAttribute('transform',state.transform);group?.setAttribute('opacity',String(state.opacity))}}
+      else if(scene.dynamic)el.innerHTML=scene.renderFrame({surface:'body',progress:p,motion:m})
       else el.querySelector('[data-reveal]')?.setAttribute('width',String((layout.right-layout.left+2)*p))
-      if(pointer.current)setHit(scene.hitTest(pointer.current.x,pointer.current.y,p))
+      if(pointer.current)setHit(scene.hitTest(pointer.current.x,pointer.current.y,p,m))
     }
     el.innerHTML=scene.renderFrame({surface:'body',progress:reduce?1:0})
-    if(reduce){progress.current=1;return}
+    if(reduce){progress.current=1;motion.current=1;return ()=>observer.disconnect()}
     const start=performance.now(),duration=animationDuration(chart)
-    progress.current=0
+    progress.current=0;motion.current=0
     const tick=(now:number)=>{
       if(cancelled)return
       const t=Math.min(1,(now-start)/duration)
       // Browser uses the same timeline as the encoders. Limit dynamic DOM
       // updates to 24fps; simple line reveals only mutate one clip rectangle.
-      if(!scene.dynamic||now-lastDraw>=1000/24||t===1){draw(animationProgress(chart,t));lastDraw=now}
-      if(t<1)raf=requestAnimationFrame(tick)
+      if(t<1){if(!scene.dynamic||now-lastDraw>=1000/24){draw(animationProgress(chart,t));lastDraw=now}}
+      else if(scene.bubble){if(visible&&!document.hidden&&now-lastDraw>=1000/15){draw(1,1+Math.max(0,now-start-duration)/6000);lastDraw=now}}
+      else draw(1)
+      if(t<1||scene.bubble)raf=requestAnimationFrame(tick)
     }
     raf=requestAnimationFrame(tick)
-    return ()=>{cancelled=true;cancelAnimationFrame(raf)}
+    return ()=>{cancelled=true;cancelAnimationFrame(raf);observer.disconnect()}
   },[scene,chart,layout,reduce,replayKey])
   const clear=()=>{pointer.current=null;setHit(null)}
   const move=(e:ReactPointerEvent<HTMLDivElement>)=>{
     const bounds=artwork.current?.getBoundingClientRect();if(!bounds?.width||!bounds.height)return
     const x=(e.clientX-bounds.left)/bounds.width*layout.width,y=(e.clientY-bounds.top)/bounds.height*layout.bodyHeight
-    pointer.current={x,y};setHit(scene.hitTest(x,y,progress.current))
+    pointer.current={x,y};setHit(scene.hitTest(x,y,progress.current,motion.current))
   }
   return <div ref={ref} className="relative w-full min-w-0" onPointerMove={move} onPointerDown={move} onPointerLeave={clear} onPointerCancel={clear}>
     <div ref={artwork} className="zimmer-svg w-full" style={{aspectRatio:`${layout.width} / ${layout.bodyHeight}`}}/>

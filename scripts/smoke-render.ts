@@ -13,3 +13,12 @@ assert.ok(dark(580,92,635,285)>40,'Y-axis labels missing')
 assert.ok(dark(15,287,620,316)>40,'X-axis labels missing')
 assert.ok(dark(130,330,400,356)>50,'Attribution text missing')
 console.log('Shared chart raster smoke test passed (title, financial value, axes, attribution).')
+
+// Verify that the native rasterizer also paints both dark bubble gradients.
+const bubbles=prepareExportChart({kind:'bubble',title:'Bubble raster fixture',window:'7d',bubbles:[{label:'AAA',x:10,y:0,r:100},{label:'BBB',x:-5,y:0,r:80}]})
+const bubbleRaster=rasterizeSvg(bubbles.renderFrame({progress:1}),640)
+assert.ok(bubbleRaster.pixels[0]<40&&bubbleRaster.pixels[1]<40&&bubbleRaster.pixels[2]<40,'Dark bubble background missing')
+let green=0,red=0,white=0
+for(let y=92;y<285;y++)for(let x=0;x<640;x++){const i=(y*bubbleRaster.width+x)*4,r=bubbleRaster.pixels[i],g=bubbleRaster.pixels[i+1],b=bubbleRaster.pixels[i+2];if(g>r+35&&g>b+30)green++;if(r>g+35&&r>b+20)red++;if(r>220&&g>220&&b>220)white++}
+assert.ok(green>100&&red>100&&white>10,'Bubble gradients or labels missing')
+console.log('Dark bubble raster smoke test passed.')

@@ -29,7 +29,7 @@ Sign in with a wallet, then paste any of these:
 4. **Bubble clusters**: `Which Solana tokens are moving the most this week? Bubble chart please`
 5. **Racing chart**: `Race the top 10 memecoins by market cap over the last 90 days`, `Animated bar race: SOL vs JUP vs WIF market cap, last 30 days`, or `Rank Bitcoin, Ethereum, Solana and Dogecoin by price over the last month`
 
-Default group size is 10 when no count or explicit asset list is specified. Historical races use 4h observations for 1–7 days and daily observations for longer periods unless specified otherwise.
+Generic price comparisons show relative percentage performance, the latest observed USD values, and the winning asset. Explicit USD price comparisons show nominal prices. Bubble charts use dark, animated token clusters with price-change gradients. Default group size is 10 when no count or explicit asset list is specified. Historical races use 4h observations for 1–7 days and daily observations for longer periods unless specified otherwise. Data availability and access depend on CoinGecko.
 
 ## Roadmap
 

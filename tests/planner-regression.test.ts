@@ -24,7 +24,7 @@ for(const [prompt,queries,ids] of [
     assert.equal(result.ok,true);assert.equal(calls,1)
     assert.equal(result.chart.kind,'line');assert.equal(result.chart.frames,undefined)
     assert.deepEqual(result.params.coins,ids);assert.equal(result.params.granularity,'4h')
-    assert.equal(result.chart.series.length,2);assert.equal(result.chart.unit,'usd')
+    assert.equal(result.chart.series.length,2);assert.equal(result.chart.unit,'pct');assert.equal(result.chart.series[0].values[0],0);assert.equal(result.chart.winner,`${ids[0].toUpperCase()} wins`)
     assert.deepEqual(fake.calls.map(c=>c.tool),['resolve_coin','resolve_coin','get_coins_market_chart'])
     const scene=prepareChart(result.chart);const svg=scene.renderFrame();assert.match(svg,/2 assets/)
     assert.equal(scene.hitTest(scene.layout.left+10,(scene.layout.top+scene.layout.bottom)/2)?.lines.length,2)
