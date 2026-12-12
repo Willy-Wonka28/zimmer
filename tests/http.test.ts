@@ -76,7 +76,7 @@ test('GET export serves a typed GIF and MP4', async () => {
 })
 
 test('candlestick requests use on-chain attribution and bubbles use market attribution', async () => {
-  const candle = await chat('Show SOL/USDC pool candles, 1h', 'http-wallet-3')
+  const candle = await chat('Candles for the specified test pool, 1h', 'http-wallet-3')
   assert.equal(candle.body.kind, 'chart')
   assert.equal(candle.body.chart.kind, 'candlestick')
   assert.equal(candle.body.attribution.source, 'geckoterminal')

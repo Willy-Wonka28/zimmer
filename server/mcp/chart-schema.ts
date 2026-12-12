@@ -11,11 +11,12 @@ const enumField = (...values: string[]) => ({type:'string',enum:values})
 const days = {type:'integer',minimum:1,maximum:365}
 const lineMetric = ['coin_price','coin_market_cap','coin_volume','holder_history','pool_volume']
 export const CHART_PARAM_SCHEMAS = {
-  line: { description:'USD price, market cap or rolling 24h total trading volume history for a coin; holder history or daily DEX pool volume for an explicit network/address. No ecosystem-wide DEX volume or historical liquidity adapter.', fields:{...coinFields, metric:enumField(...lineMetric),days,network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'} } },
+  line: { description:'USD price, market cap or rolling 24h total trading volume history for a coin; holder history or daily DEX pool volume for an explicit network/address. No ecosystem-wide DEX volume or historical liquidity adapter.', fields:{...coinFields, metric:enumField(...lineMetric),days,network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'} } },
   bar_race: {description:'Historical horizontal race of 2–10 coins, selected explicitly or by present-day market-cap category ranking. Historical USD price, market cap or rolling 24h trading volume; comparisons do not automatically imply a race.',fields:{...groupFields,days,metric:enumField('market_cap','price','volume')}},
   bubble: {description:'Current snapshot for 2–10 explicitly chosen coins or current category market-cap leaders, with real price change over the selected window; bubble size is current market cap or rolling 24h trading volume, not capital inflow/outflow.',fields:{...groupFields,window:enumField(...WINDOWS),metric:enumField('market_cap','volume')}},
-  candlestick: {description:'Coin OHLC or specific on-chain pool OHLCV. Coin 4h candles use automatic granularity; 1h/1d may require paid access. Pool candles require network and exact pool address.',fields:{...coinFields,network:{type:'string'},poolAddress:{type:'string'},timeframe:enumField('1h','4h','1d'),limit:{type:'integer',minimum:10,maximum:500}}},
+  candlestick: {description:'Coin OHLC or specific on-chain pool OHLCV. Coin 4h candles use automatic granularity; 1h/1d may require paid access. Pool candles require network and exact pool address.',fields:{...coinFields,network:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'},timeframe:enumField('1h','4h','1d'),limit:{type:'integer',minimum:10,maximum:500}}},
 }
+function pool(p:any){return (text(p.poolAddress)&&p.poolQuery===undefined&&p.poolDex===undefined)||(p.poolAddress===undefined&&text(p.poolQuery)&&(p.poolDex===undefined||text(p.poolDex)))}
 function single(p: any) {return [p.coinId,p.coinQuery].filter(text).length === 1 && !(p.coinId !== undefined && p.coinQuery !== undefined)}
 function group(p: any) {return [p.coins !== undefined,p.coinQueries !== undefined,p.category !== undefined].filter(Boolean).length===1 && (p.coins!==undefined?ids(p.coins)&&p.limit===undefined:p.coinQueries!==undefined?ids(p.coinQueries)&&p.limit===undefined:text(p.category)&&int(p.limit,2,10))}
 export function validateChartRequest(chartType: any, p: any) {
@@ -31,10 +32,10 @@ export function validateChartRequest(chartType: any, p: any) {
     if (!lineMetric.includes(p.metric)) errors.push('Requested historical metric is not supported.')
     if (!int(p.days,1,365)) errors.push('History must be 1–365 days.')
     if (p.metric==='holder_history') {
-      if (!text(p.network)||!text(p.tokenAddress)||![7,30].includes(p.days)||p.coinId!==undefined||p.coinQuery!==undefined||p.poolAddress!==undefined) errors.push('Holder history requires a network, token address and 7 or 30 days.')
+      if (!text(p.network)||!((text(p.tokenAddress)&&p.coinId===undefined&&p.coinQuery===undefined)||(p.tokenAddress===undefined&&single(p)))||![7,30].includes(p.days)||p.poolAddress!==undefined||p.poolQuery!==undefined||p.poolDex!==undefined) errors.push('Holder history requires a network, token address or coin lookup, and 7 or 30 days.')
     } else if (p.metric==='pool_volume') {
-      if (!text(p.network)||!text(p.poolAddress)||p.coinId!==undefined||p.coinQuery!==undefined||p.tokenAddress!==undefined) errors.push('Pool volume requires a network and pool address.')
-    } else if (!single(p)||p.network!==undefined||p.poolAddress!==undefined||p.tokenAddress!==undefined) errors.push('Specify exactly one coin ID or asset lookup.')
+      if (!text(p.network)||!pool(p)||p.days<2||p.coinId!==undefined||p.coinQuery!==undefined||p.tokenAddress!==undefined) errors.push('Pool volume requires a network and pool address or lookup.')
+    } else if (!single(p)||p.network!==undefined||p.poolAddress!==undefined||p.poolQuery!==undefined||p.poolDex!==undefined||p.tokenAddress!==undefined) errors.push('Specify exactly one coin ID or asset lookup.')
   } else if (chartType==='bar_race'||chartType==='bubble') {
     if (!group(p)) errors.push('Specify 2–10 distinct coins or a category and limit (2–10).')
     if (chartType==='bar_race') {
@@ -46,21 +47,21 @@ export function validateChartRequest(chartType: any, p: any) {
     }
   } else {
     if (!['1h','4h','1d'].includes(p.timeframe)||!int(p.limit,10,500)) errors.push('Candles require a valid interval and 10–500 observations.')
-    if (p.poolAddress!==undefined) {
-      if (!text(p.poolAddress)||!text(p.network)||p.coinId!==undefined||p.coinQuery!==undefined) errors.push('Pool candles require a network and exact pool address.')
-    } else if (!single(p)||p.network!==undefined) errors.push('Specify a single coin or an explicit pool.')
+    if (p.poolAddress!==undefined||p.poolQuery!==undefined) {
+      if (!pool(p)||!text(p.network)||p.coinId!==undefined||p.coinQuery!==undefined) errors.push('Pool candles require a network and pool address or lookup.')
+    } else if (!single(p)||p.network!==undefined||p.poolDex!==undefined) errors.push('Specify a single coin or an explicit pool.')
   }
   return {ok:errors.length===0,errors}
 }
 export function chartParamsJsonSchema() {
-  return {type:'object', description:'Chart-specific parameters; see capability catalogue for required combinations.',properties:{...coinFields,...groupFields,days,metric:enumField(...new Set([...lineMetric,'market_cap','price','volume'])),window:enumField(...WINDOWS),network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'},timeframe:enumField('1h','4h','1d'),limit:{type:'integer',minimum:2,maximum:500}},additionalProperties:false}
+  return {type:'object', description:'Chart-specific parameters; see capability catalogue for required combinations.',properties:{...coinFields,...groupFields,days,metric:enumField(...new Set([...lineMetric,'market_cap','price','volume'])),window:enumField(...WINDOWS),network:{type:'string'},tokenAddress:{type:'string'},poolAddress:{type:'string'},poolQuery:{type:'string'},poolDex:{type:'string'},timeframe:enumField('1h','4h','1d'),limit:{type:'integer',minimum:2,maximum:500}},additionalProperties:false}
 }
 /** Registered deterministic data adapter for a validated plan. This is routing,
  * not intent inference. A model-selected adapter must match this contract. */
 export function adapterFor(chartType: string, params: any): string {
   if (chartType==='bubble') return 'get_coin_bubbles'
   if (chartType==='bar_race') return 'get_coins_market_chart'
-  if (chartType==='candlestick') return params.poolAddress ? 'get_pool_ohlcv' : 'get_coin_ohlc'
+  if (chartType==='candlestick') return params.poolAddress||params.poolQuery ? 'get_pool_ohlcv' : 'get_coin_ohlc'
   if (chartType==='line') return params.metric==='holder_history'?'get_token_holders_chart':params.metric==='pool_volume'?'get_pool_volume':'get_coin_market_chart'
   throw new Error('Unsupported chart type')
 }

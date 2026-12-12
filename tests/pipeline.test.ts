@@ -41,7 +41,7 @@ test('web front door: the model plans once, then the backend resolves and execut
   // One planning call, with the discovered upstream catalogue and adapters.
   assert.equal(deps.llm.calls.length, 1)
   assert.ok(deps.llm.calls[0].catalogue.upstream.some((t: any) => t.name === 'execute'))
-  assert.equal(deps.llm.calls[0].catalogue.adapters.length, 8)
+  assert.equal(deps.llm.calls[0].catalogue.adapters.length, 10)
 
   // The caption is computed in code, not written by a second LLM call.
   assert.equal(r.caption, 'Solana market cap increased by 45% over the observed period.')
@@ -50,7 +50,7 @@ test('web front door: the model plans once, then the backend resolves and execut
 test('candlestick pool plans route to the pool adapter and on-chain attribution', async () => {
   const { deps, calls } = pipelineDeps({ llm: createPlanner(POOL_CANDLE_PLAN) })
   const pipeline = createPipeline(deps)
-  const r: any = await pipeline.run({ prompt: 'SOL/USDC pool candles 1h', wallet: 'w2', surface: 'web' })
+  const r: any = await pipeline.run({ prompt: 'Candles for the specified test pool, 1h', wallet: 'w2', surface: 'web' })
 
   assert.equal(r.ok, true)
   assert.equal(r.chart.kind, 'candlestick')
@@ -216,10 +216,36 @@ test('a malformed plan is rejected at the parser boundary', async () => {
     apiKeys: ['k'],
     model: 'test',
     fetchImpl: (async () =>
-      new Response(JSON.stringify({ choices: [{ message: { content: '{"action":"generate_chart"}' } }] }), {
+      new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name:'submit_plan', arguments:'{"action":"generate_chart"}' } }] } }] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })) as any,
   })
   await assert.rejects(() => (llm as any).plan('x', { upstream: [], adapters: [] }), /Invalid chart plan/)
+})
+
+test('dependent token and pool lookups execute without another model call',async()=>{
+  for(const [plan,lookup,expected] of [
+    [{...LINE_PLAN_DIRECT,dataTool:'get_token_holders_chart',params:{metric:'holder_history',coinId:'jupiter-exchange-solana',network:'solana',days:30}},'resolve_token',{tokenAddress:'test-token-address'}],
+    [{...POOL_CANDLE_PLAN,params:{network:'ethereum',poolQuery:'WETH/DAI',timeframe:'1h',limit:24}},'resolve_pool',{poolAddress:'test-pool-address'}],
+  ] as any[]) {
+    const {deps,calls}=pipelineDeps({llm:createPlanner(plan)})
+    const original=deps.mcpClient.call.bind(deps.mcpClient)
+    deps.mcpClient.call=async(tool,params)=>{if(tool===lookup){calls.push({tool,params});return expected}return original(tool,params)}
+    const result=await createPipeline(deps).run({prompt:'historical chart',wallet:'lookup',surface:'web'})
+    assert.equal(result.ok,true)
+    assert.equal(deps.llm.calls.length,1)
+    assert.deepEqual(calls.map(c=>c.tool),[lookup,plan.dataTool])
+    assert.equal(calls[1].params.coinId,undefined)
+    assert.equal(calls[1].params.poolQuery,undefined)
+  }
+})
+
+test('clarification returns one concise message and preserves intentional quota charging',async()=>{
+  const {deps,calls}=pipelineDeps({llm:createPlanner({action:'clarify_request',reason:'Which network do you mean?'})})
+  const result=await createPipeline(deps).run({prompt:'token holders',wallet:'clarify',surface:'web'})
+  assert.equal(result.text,'Which network do you mean?')
+  assert.equal(result.decision,'clarify_request')
+  assert.equal(result.remaining,9)
+  assert.equal(calls.length,0)
 })

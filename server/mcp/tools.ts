@@ -1,12 +1,9 @@
 /**
  * The single source of truth for Zimmer's tool-calling schema.
  *
- * Both front doors consume THIS module:
- *   - the website chat API passes `zimmerToolDefinitions()` to its LLM
- *   - the hosted MCP server exposes the same definitions verbatim
- *
- * There is deliberately no second schema anywhere. `tests/mcp-parity.test.ts`
- * asserts the MCP server's `tools/list` equals the website's schema.
+ * The hosted MCP server exposes these definitions. The website planner uses
+ * its own decision envelope and imports the same chart parameter schema
+ * from chart-schema.ts; both routes share execution validation.
  */
 import { CHART_TYPES, chartParamsJsonSchema } from './chart-schema.ts'
 
