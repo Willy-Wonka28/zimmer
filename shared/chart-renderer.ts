@@ -6,6 +6,7 @@ export const CANVAS = { width: 640, height: 360 } as const
 export const RENDER_VERSION = 'shared-svg-v1'
 export const FONT = 'Inter'
 export const VALUE_FONT = 'Instrument Serif'
+export const BRAND_FONT = 'Instrument Serif'
 export const ATTRIBUTION_IMAGE = '/brand/coingecko-api-lockup.png'
 const C: Record<string, string> = {
   blue: '#3554f5', violet: '#7c4dff', indigo: '#4338ca', orange: '#b45309', cyan: '#0e7490',
@@ -117,7 +118,7 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
   const prefix=opts.attribution?.prefix??((opts.attribution?.source??chart.sourceKind)==='geckoterminal'?'On-chain data provided by':'Powered by')
   const attributionText=opts.attribution?.text??`Zimmer; ${prefix} CoinGecko API`
   const official=imageUrl(opts.logo,true)
-  const footer=(()=>{const prefixW=prefix.length*5.5,logoW=112,wordW=46,total=wordW+8+prefixW+8+logoW,start=(width-total)/2,yy=height-12;return `<rect x="0" y="${bodyHeight}" width="${width}" height="${footerH}" fill="${C.bg}"/>${line(0,bodyHeight,width,bodyHeight)}<g aria-label="${esc(attributionText)}"><title>${esc(attributionText)}</title>${txt(start,yy,'Zimmer;', {size:13,weight:600})}${txt(start+wordW+8,yy,prefix,{size:10,fill:C.muted})}${official?`<image href="${esc(official)}" x="${num(start+wordW+8+prefixW+8)}" y="${height-28}" width="${logoW}" height="22" preserveAspectRatio="xMidYMid meet"/>`:txt(start+wordW+8+prefixW+8,yy,'CoinGecko API',{size:11,weight:600})}</g>`})()
+  const footer=(()=>{const prefixW=prefix.length*5.5,logoW=112,wordW=48,total=wordW+8+prefixW+8+logoW,start=(width-total)/2,yy=height-12;return `<rect x="0" y="${bodyHeight}" width="${width}" height="${footerH}" fill="${C.bg}"/>${line(0,bodyHeight,width,bodyHeight)}<g aria-label="${esc(attributionText)}"><title>${esc(attributionText)}</title>${txt(start,yy,'Zimmer;',{font:BRAND_FONT,size:15,weight:400})}${txt(start+wordW+8,yy,prefix,{size:10,fill:C.muted})}${official?`<image href="${esc(official)}" x="${num(start+wordW+8+prefixW+8)}" y="${height-28}" width="${logoW}" height="22" preserveAspectRatio="xMidYMid meet"/>`:txt(start+wordW+8+prefixW+8,yy,'CoinGecko API',{size:11,weight:600})}</g>`})()
   const staticGrid=(()=>{
     if(dynamic)return ''
     let art=ticks.map(t=>line(left,y(t),right,y(t),C.line,'stroke-dasharray="2 4"')+txt(width-16,y(t)+3,formatValue(t,unit,true),{font:VALUE_FONT,size:12,fill:C.faint,anchor:'end'})).join('')
