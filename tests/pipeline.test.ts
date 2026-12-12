@@ -208,7 +208,7 @@ test('bubble plans keep their own computed caption and market source', async () 
   assert.equal(r.chart.kind, 'bubble')
   assert.equal(calls[0].tool, 'get_coin_bubbles')
   assert.equal(r.attribution.source, 'coingecko')
-  assert.match(r.caption, /Bubble size:/)
+  assert.match(r.caption, /2 tokens/)
   assert.equal(r.chart.bubbles.length, 2)
 })
 

@@ -3,7 +3,7 @@
 import { packBubbles } from './bubble-layout.ts'
 
 export const CANVAS = { width: 640, height: 360 } as const
-export const RENDER_VERSION = 'shared-svg-v3'
+export const RENDER_VERSION = 'shared-svg-v4'
 export const FONT = 'Inter'
 export const VALUE_FONT = 'Instrument Serif'
 export const BRAND_FONT = 'Instrument Serif'
@@ -98,7 +98,7 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
   const height=opts.logicalHeight??(narrow?Math.max(340,race?210+Math.max(2,chart.frames?.[0]?.items?.length??2)*22:chart.kind==='line'&&(chart.series?.length??0)>1?280+Math.ceil((chart.series?.length??2)/2)*(chart.winner?34:18):340):CANVAS.height)
   const footerH=36,bodyHeight=height-footerH
   const relative=chart.unit==='pct'&&!!chart.winner
-  const ink=bubble?'#f5f5f5':C.ink, muted=bubble?'#c0c5ca':C.muted, faint=bubble?'#aab0b5':C.faint
+  const ink=C.ink, muted=C.muted, faint=C.faint
   const layout:Layout={width,height,bodyHeight,left:narrow?14:20,right:width-(race||bubble?20:narrow?60:66),top:narrow?137:92,bottom:bodyHeight-(chart.series?.length&&chart.series.length>1&&!race&&!bubble?39+Math.ceil(chart.series.length/(narrow?2:4))*(relative?34:18):39)}
   const {left,right,top,bottom}=layout,pw=right-left,ph=bottom-top
   const id=String(opts.idPrefix??'zimmer').replace(/[^a-zA-Z0-9_-]/g,'')||'zimmer'
@@ -132,7 +132,7 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
     return art
   })()
   const bodyFooter=(()=>{
-    if(bubble)return txt(left,bottom+20,narrow?`Size: ${chart.bubbleMetric==='volume'?'volume':'market cap'} · ${chart.window??'24h'} change`:`Size: ${chart.bubbleMetric==='volume'?'24h volume':'market cap'} (min size) · colour: ${chart.window??'24h'} price change`,{size:10,fill:muted})
+    if(bubble)return txt(left,bottom+20,narrow?`Size: ${chart.bubbleMetric==='volume'?'volume':'market cap'} · ${chart.window??'24h'} change`:`Size: ${chart.bubbleMetric==='volume'?'24h volume':'market cap'} · colour: ${chart.window??'24h'} price change`,{size:10,fill:muted})
     return ''
   })()
   function header(progress:number){
@@ -171,12 +171,12 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
   })}
   // Shared directional gradients are static. The browser only updates each
   // bubble's transform and opacity, rather than rebuilding SVG/image nodes.
-  const bubbleGradients=bubble?`<defs><radialGradient id="${id}-glow-up"><stop offset="0" stop-color="#111a13"/><stop offset=".55" stop-color="#17291b"/><stop offset=".82" stop-color="#265b2d"/><stop offset=".95" stop-color="#269c38"/><stop offset="1" stop-color="#36e35b"/></radialGradient><radialGradient id="${id}-glow-down"><stop offset="0" stop-color="#1c1517"/><stop offset=".55" stop-color="#2c1e22"/><stop offset=".82" stop-color="#57343b"/><stop offset=".95" stop-color="#a24854"/><stop offset="1" stop-color="#ef5a68"/></radialGradient><radialGradient id="${id}-glow-flat"><stop offset="0" stop-color="#171717"/><stop offset=".85" stop-color="#414141"/><stop offset="1" stop-color="#a0a0a0"/></radialGradient></defs>`:''
+  const bubbleGradients=bubble?`<defs><radialGradient id="${id}-glow-up"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f2fbf5"/><stop offset=".82" stop-color="#d1f5db"/><stop offset=".95" stop-color="#86dba0"/><stop offset="1" stop-color="#35b968"/></radialGradient><radialGradient id="${id}-glow-down"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#fff6f6"/><stop offset=".82" stop-color="#fbdadd"/><stop offset=".95" stop-color="#eea0a8"/><stop offset="1" stop-color="#df6473"/></radialGradient><radialGradient id="${id}-glow-flat"><stop offset="0" stop-color="#ffffff"/><stop offset=".85" stop-color="#e7e6ec"/><stop offset="1" stop-color="#a0a0a0"/></radialGradient></defs>`:''
   const bubbleContents=packed.map(p=>{
-    const {r,i}=p,b=bubbles[i],cx=left+p.x,cy=top+p.y,sign=b.x>0?'up':b.x<0?'down':'flat',cc=sign==='up'?'#36e35b':sign==='down'?'#ef5a68':'#a0a0a0',ir=r*.23
+    const {r,i}=p,b=bubbles[i],cx=left+p.x,cy=top+p.y,sign=b.x>0?'up':b.x<0?'down':'flat',cc=sign==='up'?'#35b968':sign==='down'?'#df6473':'#a0a0a0',ir=r*.23
     const badge=logo(b.image,cx,cy-r*.38,ir,`${id}-bubble-${i}`)
     const name=b.label??'',fs=Math.max(6,Math.min(15,r*.29,r*2.1/Math.max(1,name.length)))
-    return `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}" fill="url(#${id}-glow-${sign})" stroke="${cc}" stroke-width=".8"/>${badge}${txt(cx,cy+r*.12,shortLabel(name,16),{size:fs,weight:600,anchor:'middle',fill:'#ffffff'})}${txt(cx,cy+r*.48,`${b.x>0?'+':''}${b.x.toFixed(2)}%`,{font:VALUE_FONT,size:Math.min(18,r*.34),fill:'#ffffff',anchor:'middle'})}`
+    return `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}" fill="url(#${id}-glow-${sign})" stroke="${cc}" stroke-width=".8"/>${badge}${txt(cx,cy+r*.12,shortLabel(name,16),{size:fs,weight:600,anchor:'middle',fill:C.ink})}${txt(cx,cy+r*.48,`${b.x>0?'+':''}${b.x.toFixed(2)}%`,{font:VALUE_FONT,size:Math.min(18,r*.34),fill:sign==='up'?'#166534':sign==='down'?'#991b1b':C.muted,anchor:'middle'})}`
   })
   function bubbleArt(progress:number,motion=progress){return bubbleGradients+bubbleStates(progress,motion).map(({index,transform,opacity})=>`<g data-bubble-index="${index}" transform="${transform}" opacity="${opacity}">${bubbleContents[index]}</g>`).join('')}
   function barArt(progress:number){const state=raceState(chart,progress),rh=ph/Math.max(1,state.items.length),r=Math.min(10,Math.max(5,rh*.29)),gutter=narrow?67:86,maxBar=pw-gutter-68;return state.items.map((it,i)=>{const row=it.rank,cy=top+(row+.5)*rh,cc=categorical[(chart.frames?.[0]?.items??[]).findIndex(x=>idFor(x)===idFor(it))%categorical.length]??color(it.color),cx=left+r+1,bw=Math.max(0,it.drawValue/raceMax*maxBar),bx=left+gutter,hh=rh*.65;return `<g><rect x="${bx}" y="${num(cy-hh/2)}" width="${num(maxBar)}" height="${num(hh)}" rx="2.5" fill="${C.line}" opacity=".35"/>${logo(it.image,cx,cy,r,`${id}-race-${i}`,cc)||`<circle cx="${cx}" cy="${num(cy)}" r="${r}" fill="none" stroke="${cc}" stroke-width="1"/>${txt(cx,cy+3,(it.label??'').slice(0,2),{size:7,fill:cc,anchor:'middle',weight:600})}`}${txt(cx+r+5,cy+3,shortLabel(it.label??'',narrow?5:8),{size:10,weight:600})}<rect x="${bx}" y="${num(cy-hh/2)}" width="${num(bw)}" height="${num(hh)}" rx="2.5" fill="${cc}"/>${txt(bx+bw+5,cy+4,formatValue(it.value,unit,true),{font:VALUE_FONT,size:14,fill:C.ink})}</g>`}).join('')}
@@ -188,7 +188,7 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
     let content=''
     if(surface==='footer')content=footer
     else {
-      if(layer!=='series')content=`<rect width="${width}" height="${height}" fill="${bubble?'#101010':C.bg}"/>${header(progress)}${staticGrid}${bodyFooter}`
+      if(layer!=='series')content=`<rect width="${width}" height="${height}" fill="${C.bg}"/>${header(progress)}${staticGrid}${bodyFooter}`
       if(layer!=='background'){
         if(dynamic)content+=art(progress,frame.motion??progress)
         else content+=`<defs><clipPath id="${id}-reveal"><rect data-reveal="true" x="${left-1}" y="${top-2}" width="${num((pw+2)*progress)}" height="${ph+4}"/></clipPath></defs><g clip-path="url(#${id}-reveal)">${ordinaryArt}</g>`

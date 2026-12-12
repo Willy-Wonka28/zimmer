@@ -197,9 +197,9 @@ export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetc
       if (names.includes('execute')) {
         const code = codeForTool(tool, params)
         const result=normalizeExecute(tool, await rpc('tools/call', { name: 'execute', arguments: { code, intent: `Zimmer ${tool}` } }), params)
-        log.info('coingecko.adapter_result',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,summary:redactDiagnostic({coinId:result.coinId,category:result.category,reason:result.reason,matches:result.matches,scope:result.scope,observations:result.timestamps?.length,assets:result.seriesList?.map(s=>({id:s.id,observations:s.timestamps?.length}))??result.bubbles?.map(b=>b.id)})});return result
+        log.info('coingecko.adapter_result',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,summary:redactDiagnostic({coinId:result.coinId,category:result.category,reason:result.reason,matches:result.matches,scope:result.scope,assetName:result.assetName,metadataError:result.metadataError,observations:result.timestamps?.length,assets:result.seriesList?.map(s=>({id:s.id,observations:s.timestamps?.length}))??result.bubbles?.map(b=>b.id)})});return result
       }
-      if (names.includes(tool)) {const result=normalizeExecute(tool, await rpc('tools/call', { name: tool, arguments: params }), params);log.info('coingecko.adapter_result',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,summary:redactDiagnostic({coinId:result.coinId,category:result.category,reason:result.reason,matches:result.matches,scope:result.scope,observations:result.timestamps?.length,assets:result.seriesList?.map(s=>({id:s.id,observations:s.timestamps?.length}))??result.bubbles?.map(b=>b.id)})});return result}
+      if (names.includes(tool)) {const result=normalizeExecute(tool, await rpc('tools/call', { name: tool, arguments: params }), params);log.info('coingecko.adapter_result',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,summary:redactDiagnostic({coinId:result.coinId,category:result.category,reason:result.reason,matches:result.matches,scope:result.scope,assetName:result.assetName,metadataError:result.metadataError,observations:result.timestamps?.length,assets:result.seriesList?.map(s=>({id:s.id,observations:s.timestamps?.length}))??result.bubbles?.map(b=>b.id)})});return result}
       throw new Error(`CoinGecko MCP does not expose a registered transport for ${tool}`)
       } catch(err){log.error('coingecko.adapter_failed',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,error:redactDiagnostic(err)});throw err}
     },
@@ -239,7 +239,7 @@ export function codeForTool(tool, params) {
   }
   switch(tool) {
     case 'resolve_pool': return `async function run(client) {const pools=[];for(let page=1;page<=10;page++){const res=await client.onchain.search.pools.get({query:${need(params.query)},network:${need(params.network)},page});if(!Array.isArray(res.data))throw new Error("Invalid pool search response");if(!res.data.length)return {pools};pools.push(...res.data);}return {pools,incomplete:true};}`
-    case 'resolve_token': return `async function run(client) {let network;for(let page=1;page<=20;page++){const nets=await client.onchain.networks.get({page});network=nets.data.find(n=>n.id===${need(params.network)});if(network||nets.data.length===0)break;}if(!network?.attributes?.coingecko_asset_platform_id)return {tokenAddress:null};const coin=await client.coins.getID(${need(params.coinId)},{localization:false,tickers:false,market_data:false,community_data:false,developer_data:false,sparkline:false});return {tokenAddress:coin.id===${need(params.coinId)}?coin.platforms?.[network.attributes.coingecko_asset_platform_id]??null:null};}`
+    case 'resolve_token': return `async function run(client) {let network;for(let page=1;page<=20;page++){const nets=await client.onchain.networks.get({page});network=nets.data.find(n=>n.id===${need(params.network)});if(network||nets.data.length===0)break;}if(!network?.attributes?.coingecko_asset_platform_id)return {tokenAddress:null};const coin=await client.coins.getID(${need(params.coinId)},{localization:false,tickers:false,market_data:false,community_data:false,developer_data:false,sparkline:false});return {tokenAddress:coin.id===${need(params.coinId)}?coin.platforms?.[network.attributes.coingecko_asset_platform_id]??null:null,assetName:coin.id===${need(params.coinId)}?coin.name:undefined,image:coin.id===${need(params.coinId)}?coin.image?.large:undefined};}`
     case 'resolve_category': return `async function run(client) {return {categories:await client.coins.categories.getList()};}`
     case 'resolve_coin': {
       const query=need(params.query)
@@ -290,7 +290,7 @@ export function codeForTool(tool, params) {
     }
     case 'get_token_holders_chart': {
       if (![7,30].includes(params.days)) throw new Error('Unsupported holder period')
-      return `async function run(client) {const res=await client.onchain.networks.tokens.holdersChart.get(${need(params.tokenAddress)},{network:${need(params.network)},days:${q(params.days)}});return {holders:res?.data?.attributes?.token_holders_list};}`
+      return `async function run(client) {const res=await client.onchain.networks.tokens.holdersChart.get(${need(params.tokenAddress)},{network:${need(params.network)},days:${q(params.days)}});let token=null,metadataError;try{const meta=await client.onchain.networks.tokens.getAddress(${need(params.tokenAddress)},{network:${need(params.network)}});const a=meta?.data?.attributes;if(a?.address===${need(params.tokenAddress)}||(/^0x[0-9a-f]{40}$/i.test(${need(params.tokenAddress)})&&String(a?.address??"").toLowerCase()===${need(params.tokenAddress)}.toLowerCase()))token={name:a.name,symbol:a.symbol,image:a.image_url};else metadataError="Token metadata address did not match";}catch(err){metadataError=String(err?.message??err).slice(0,300)}return {holders:res?.data?.attributes?.token_holders_list,token,metadataError};}`
     }
     default: throw new Error('Unsupported CoinGecko operation')
   }
@@ -333,7 +333,7 @@ export function normalizeExecute(tool, result, params) {
       const addresses=[...new Set(matches.map(r=>r.attributes.address))]
       return addresses.length===1?{poolAddress:addresses[0]}:{poolAddress:null,reason:addresses.length?'ambiguous':'not_found'}
     }
-    case 'resolve_token': return {tokenAddress:typeof payload?.tokenAddress==='string'&&payload.tokenAddress.trim()?payload.tokenAddress:null}
+    case 'resolve_token': return {tokenAddress:typeof payload?.tokenAddress==='string'&&payload.tokenAddress.trim()?payload.tokenAddress:null,assetName:typeof payload?.assetName==='string'?payload.assetName:undefined,image:typeof payload?.image==='string'?payload.image:undefined}
     case 'resolve_category': {
       const norm=(v:any)=>String(v??'').toLowerCase().replace(/[^a-z0-9]/g,'')
       const semantic=(v:any)=>norm(v).replace(/memecoins?/g,'meme').replace(/memetokens?/g,'meme').replace(/memes$/,'meme').replace(/ecosystems?$/,'')
@@ -380,9 +380,10 @@ export function normalizeExecute(tool, result, params) {
     }
     case 'get_token_holders_chart': {
       const points=toPairs(payload?.holders)
-      return {series:points.map(p=>p[1]),timestamps:points.map(p=>p[0]),xLabels:points.map(p=>labelFromTs(p[0],true))}
+      const token=payload?.token
+      return {metadataError:typeof payload?.metadataError==='string'?payload.metadataError:undefined,assetName:typeof token?.name==='string'&&token.name.trim()?token.name:typeof token?.symbol==='string'&&token.symbol.trim()?token.symbol:undefined,image:typeof token?.image==='string'?token.image:undefined,series:points.map(p=>p[1]),timestamps:points.map(p=>p[0]),xLabels:points.map(p=>labelFromTs(p[0],true))}
     }
-    case 'get_pool_volume': {
+    case 'get_pool_volume' : {
       // A one-day request yields one observation: the line renderer requires >=2.
       const candles=candlesFrom(payload?.ohlcv,'1d',params.days,true)
       return {series:candles.map(c=>c.v),timestamps:candles.map(c=>c.t),xLabels:candles.map(c=>labelFromTs(c.t,true))}

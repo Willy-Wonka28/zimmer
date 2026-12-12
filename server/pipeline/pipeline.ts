@@ -25,10 +25,12 @@ export function createPipeline(deps: any) {
   const log=deps.log??defaultLog
   const liveCache=new Map<string,any>()
   const refreshes=new Map<string,Promise<any>>()
-  async function execute(chartType: string, input: any, requestedTool: string|undefined, template: any, resolve=true) {
+  async function execute(chartType: string, input: any, requestedTool: string|undefined, template: any, resolve=true, savedCategoryName?:string, savedAsset?:{assetName?:string;image?:string}) {
     const initial=validateChartRequest(chartType,input)
     if(!initial.ok){log.warn?.('pipeline.parameter_invalid',{chartType,params:redactDiagnostic(input),errors:initial.errors});fail('The AI selected unsupported chart parameters.','INVALID_PLAN')}
     const params={...input}
+    let categoryName: string|undefined=savedCategoryName
+    let tokenMetadata: any
     if((chartType==='bar_race'||(chartType==='line'&&(params.coins||params.coinQueries||params.category)))&&params.granularity===undefined)params.granularity=params.days<=7?'4h':'1d'
     const tool=adapterFor(chartType,params)
     if(requestedTool!==undefined && requestedTool!==tool)fail('Selected data tool cannot supply this chart.','INVALID_PLAN')
@@ -43,7 +45,7 @@ export function createPipeline(deps: any) {
       if(params.metric==='holder_history'&&!params.tokenAddress){
         const result=await deps.mcpClient.call('resolve_token',{coinId:params.coinId,network:params.network})
         if(!result?.tokenAddress)fail('No unique token address found on the requested network.','ASSET_NOT_RESOLVED')
-        params.tokenAddress=result.tokenAddress;delete params.coinId
+        params.tokenAddress=result.tokenAddress;tokenMetadata=result;delete params.coinId
       }
       if(params.poolQuery!==undefined){
         const result=await deps.mcpClient.call('resolve_pool',{query:params.poolQuery,network:params.network,dex:params.poolDex})
@@ -51,13 +53,13 @@ export function createPipeline(deps: any) {
         params.poolAddress=result.poolAddress;delete params.poolQuery;delete params.poolDex
       }
       if(params.coinQueries!==undefined){params.coins=[];for(const query of params.coinQueries)params.coins.push(await resolveCoin(query,params.coinPlatforms&&Object.hasOwn(params.coinPlatforms,query)?params.coinPlatforms[query]:undefined));delete params.coinQueries;delete params.coinPlatforms}
-      if(params.category&&params.category!=='global'){const result=await deps.mcpClient.call('resolve_category',{query:params.category});log.info?.('pipeline.category_resolution',{query:params.category,result:redactDiagnostic(result)});if(!result?.category)fail(result?.reason==='ambiguous'?`Multiple categories match ${params.category.slice(0,60)}. Specify the exact category.`:`CoinGecko could not resolve ${params.category.slice(0,60)}. Specify the exact category.`,'CATEGORY_NOT_RESOLVED');params.category=result.category}
+      if(params.category&&params.category!=='global'){const result=await deps.mcpClient.call('resolve_category',{query:params.category});log.info?.('pipeline.category_resolution',{query:params.category,result:redactDiagnostic(result)});if(!result?.category)fail(result?.reason==='ambiguous'?`Multiple categories match ${params.category.slice(0,60)}. Specify the exact category.`:`CoinGecko could not resolve ${params.category.slice(0,60)}. Specify the exact category.`,'CATEGORY_NOT_RESOLVED');params.category=result.category;categoryName=result.name}
     }
     const checked=validateChartRequest(chartType,params)
     if(!checked.ok){log.warn?.('pipeline.resolved_invalid',{chartType,params:redactDiagnostic(params),errors:checked.errors});fail('The resolved chart parameters are invalid.','INVALID_PLAN')}
     log.info?.('pipeline.execute',{chartType,tool,params:redactDiagnostic(params)})
     const raw=await deps.mcpClient.call(tool,params)
-    const chart=buildChart(chartType,params,raw,template)
+    const chart=buildChart(chartType,params,{...raw,assetName:raw?.assetName??tokenMetadata?.assetName??savedAsset?.assetName,image:raw?.image??tokenMetadata?.image??savedAsset?.image,categoryName:categoryName??raw?.categoryName},template)
     return {chart,params,tool,source:chart.sourceKind,caption:chart.caption}
   }
   function describeError(err:any) {
@@ -108,15 +110,13 @@ export function createPipeline(deps: any) {
       try{result=await execute(plan.chartType,plan.params,explicit?undefined:plan.dataTool,plan.captionTemplate)}
       catch(err){log.warn?.('pipeline.execution_failed',{error:redactDiagnostic(err),chartType:plan.chartType,tool:plan.dataTool,params:redactDiagnostic(plan.params)});const e=describeError(err);return error(e.text,e.code)}
       const {chart,params,tool,source,caption}=result
-      const actualCount=chart.bubbles?.length??chart.series?.length
-      const countNote=plan.defaultedLimit?`Showing ${actualCount} ${actualCount===10?'tokens (default limit: 10)':'tokens; default limit is 10, but fewer had usable data'}. `:params.category&&params.limit===10?`Showing ${actualCount} tokens (default and maximum limit: 10). `:params.category&&actualCount<params.limit?`Only ${actualCount} of ${params.limit} requested tokens had usable data. `:''
-      const chatCaption=countNote+caption
+      const chatCaption=caption
       const attribution=pickAttribution(source)
       // Immutable snapshot: exports always represent the actual generated data.
       const id=`${plan.chartType}-${createHash('sha256').update(JSON.stringify(chart)).digest('hex').slice(0,24)}`
       chart.id=id
       const fetchedAt=Date.now()
-      const refresh={chartType:plan.chartType,params,tool,source,captionTemplate:plan.captionTemplate,lastFetchedAt:fetchedAt}
+      const refresh={chartType:plan.chartType,params,tool,source,captionTemplate:plan.captionTemplate,categoryName:chart.categoryName,lastFetchedAt:fetchedAt}
       deps.artifacts?.set(id,{chart,attribution,refresh})
       if(quota.decision==='zimmer-paid'&&!account.unlimited)store.consumePaymentCredit(req.wallet)
       const exports={gif:`/api/charts/${id}/export?format=gif`,mp4:`/api/charts/${id}/export?format=mp4`}
@@ -136,7 +136,7 @@ export function createPipeline(deps: any) {
       const cached=liveCache.get(id)??{chart:original.chart,lastFetchedAt:r.lastFetchedAt,stale:false}
       if(Date.now()-cached.lastFetchedAt<maxAgeMs)return {...original,chart:cached.chart,refresh:{...r,lastFetchedAt:cached.lastFetchedAt},stale:cached.stale}
       if(!refreshes.has(id))refreshes.set(id,(async()=>{
-        try{const fresh=await execute(r.chartType,r.params,r.tool,r.captionTemplate,false);const entry={chart:{...fresh.chart,id},lastFetchedAt:Date.now(),stale:false};liveCache.set(id,entry);return entry}
+        try{const fresh=await execute(r.chartType,r.params,r.tool,r.captionTemplate,false,r.categoryName,r.params?.metric==='holder_history'?{assetName:original.chart.assetName,image:original.chart.image}:undefined);const entry={chart:{...fresh.chart,id},lastFetchedAt:Date.now(),stale:false};liveCache.set(id,entry);return entry}
         catch(err){log.warn?.('pipeline.refresh_failed',{id,error:redactDiagnostic(err)});return {...cached,stale:true}}
       })().finally(()=>refreshes.delete(id)))
       const next=await refreshes.get(id)
@@ -155,8 +155,10 @@ export function buildChart(chartType:string,p:any,raw:any,template:any):any {
   const onchain=!!p.poolAddress||p.metric==='holder_history'
   const sourceKind=onchain?'geckoterminal':'coingecko'
   const source=onchain?`GeckoTerminal · ${p.network} · UTC`:'CoinGecko · USD · UTC'
-  const asset=String(raw?.assetName??p.coinId??p.tokenAddress??p.poolAddress??'').slice(0,100)
-  const chart:any={id:'pending',sourceKind,source,unit:p.metric==='holder_history'?'count':['coin_price','price'].includes(p.metric)||chartType==='candlestick'?'usd':'usdCompact',kind:chartType==='bar_race'?'bar':chartType,series:[],xLabels:[]}
+  const asset=String(raw?.assetName??p.coinId??(p.metric==='holder_history'?'Token':p.poolAddress)??'').slice(0,100)
+  const category=raw?.categoryName??(p.category==='global'?'Market':String(p.category??'').split('-').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' '))
+  const group=category==='Meme'?'memecoin':category==='Market'?'market':category
+  const chart:any={categoryName:raw?.categoryName,id:'pending',sourceKind,source,unit:p.metric==='holder_history'?'count':['coin_price','price'].includes(p.metric)||chartType==='candlestick'?'usd':'usdCompact',kind:chartType==='bar_race'?'bar':chartType,series:[],xLabels:[]}
   if(chartType==='bubble') {
     const b=raw?.bubbles
     if(!Array.isArray(b)||b.length<2||b.length>10||(p.coins?b.length!==p.coins.length:b.length>p.limit)||b.some(v=>!short(v.label)||!finite(v.x)||!finite(v.r)||v.r<0))fail('Requested bubble statistics are unavailable.','DATA_UNAVAILABLE')
@@ -164,9 +166,11 @@ export function buildChart(chartType:string,p:any,raw:any,template:any):any {
     chart.series=[{label:metricLabel(p.metric),values:b.map(v=>v.r),color:'blue'}]
     chart.xLabels=b.map(v=>v.label)
     chart.window=p.window;chart.bubbleMetric=p.metric
-    chart.title=`${p.category?`${p.category} · `:''}${b.length} coins · ${p.window} price change`
-    const scope=raw.scope;const ranking=p.ranking==='absolute_change'?'absolute price change':p.ranking==='gainers'?'price gains':p.ranking==='losers'?'price losses':p.ranking==='volume'?'volume':'market cap'
-    chart.caption=`${p.category?`Top ${b.length} by ${ranking}${scope?` among ${scope.scanned} scanned coins${scope.complete?'':` (${scope.order??'market cap'} leaders)`}`:''}. `:''}Bubble size: ${metricLabel(p.metric)} (minimum visible radius). Colour: ${p.window} price change.`
+    const ranking=p.ranking==='absolute_change'?'movers':p.ranking==='gainers'?'gainers':p.ranking==='losers'?'losers':p.ranking==='volume'?'coins by volume':'coins by market cap'
+    const scope=raw.scope
+    const scanned=Number.isInteger(scope?.scanned)&&scope.scanned>=b.length?scope.scanned:undefined
+    chart.title=`${category?`${category} · `:''}${b.length} coins · ${p.window} change`
+    chart.caption=p.category?`Top ${b.length} ${group} ${ranking} · ${p.window}${scanned!==undefined?` · ${scanned} coins scanned`:''}.`:`${b.length} tokens · ${p.window} price change.`
     return chart
   }
   if(chartType==='bar_race'||(chartType==='line'&&(p.coins||p.category))) {
@@ -192,18 +196,21 @@ export function buildChart(chartType:string,p:any,raw:any,template:any):any {
       chart.winner=margin<.005?'Tie':`${ranked[0].label} wins`;chart.winnerMargin=margin
     }
     if(chartType==='bar_race')chart.frames=common.map(t=>({label:dateLabel(t),items:normalized.map((s,i)=>({id:s.id,label:s.label,value:maps[i].get(t)!.v,color:s.color,image:s.image})).sort((a,b)=>b.value-a.value)}))
-    const groupName=p.category?`${p.category==='global'?'Market':p.category} · `:''
+    const groupName=p.category?`${category==='Meme'?'Memecoin':category} · `:''
     const names=normalized.map(s=>s.label).join(' vs ')
     chart.title=`${groupName}${p.category?'':chartType==='line'?`${names} · `:''}${metricLabel(p.metric)} ${chartType==='bar_race'?'race':'comparison'} · ${p.days}d`
     const gaps=common.some((t,i)=>i>0&&t-common[i-1]!==step)
-    chart.caption=`${p.category?`Today's ${list.length} category leaders`:`${normalized.map(s=>s.name===s.label?s.label:`${s.name} (${s.label})`).join(', ')}`} · ${metricLabel(p.metric)} · ${granularity} UTC buckets.${gaps?' Some intervals have no matching data.':''}`
-    if(chart.unit==='pct'){chart.title=`${names} · relative ${metricLabel(p.metric)} · ${p.days}d`;chart.caption+=` ${chart.winner}${chart.winner==='Tie'?'':` by ${chart.winnerMargin.toFixed(2)} percentage points`}.`}
+    const assetNames=normalized.map(s=>s.name===s.label?s.label:`${s.name} (${s.label})`).join(', ')
+    chart.caption=p.category?`Today's top ${list.length} ${group==='memecoin'?'memecoins':group==='market'?'coins':`${group} coins`} · ${p.days}d ${metricLabel(p.metric)} ${chartType==='bar_race'?'race':'comparison'}.`:`${assetNames} · ${p.days}d ${metricLabel(p.metric)} ${chartType==='bar_race'?'race':'comparison'}.`
+    if(chart.unit==='pct'){chart.title=`${names} · relative ${metricLabel(p.metric)} · ${p.days}d`;const leaders=[...chart.series].sort((a,b)=>b.values.at(-1)-a.values.at(-1));const fullName=(label:string)=>normalized.find(s=>s.label===label)?.name??label;chart.caption=chart.winner==='Tie'?`Equal leading returns over ${p.days} days.`:leaders.length===2?`${fullName(leaders[0].label)} outperformed ${fullName(leaders[1].label)} by ${chart.winnerMargin.toFixed(2)} percentage points.`:`${fullName(leaders[0].label)} leads by ${chart.winnerMargin.toFixed(2)} percentage points.`}
+    if(gaps)chart.caption+=' Some intervals missing.'
     return chart
   }
   const series=numericSeries(raw?.series)
   const times=timestamps(raw?.timestamps,series.length)
   chart.timestamps=times;chart.xLabels=times.map(dateLabel)
   chart.image=safeLogoUrl(raw?.image)
+  if(p.metric==='holder_history'&&raw?.assetName)chart.assetName=asset
   const label=chartType==='candlestick'?`${asset} close`:`${asset} ${metricLabel(p.metric)}`
   chart.series=[{label,color:color(),values:series}]
   chart.title=chartType==='candlestick'?`${asset} ${onchain?'OHLCV':'OHLC'} · ${p.timeframe} · ${p.limit} candles`:`${asset} ${metricLabel(p.metric)} · ${p.days}d`
@@ -215,6 +222,7 @@ export function buildChart(chartType:string,p:any,raw:any,template:any):any {
   }
   chart.insight=insight
   chart.caption=fillCaption(template,insight,series,label)
+  if(p.metric==='holder_history'&&insight.deltaPct!==null)chart.caption=`${asset} holders ${insight.delta===0?'unchanged':`${insight.delta>0?'rose':'fell'} ${Math.abs(insight.deltaPct)}%`} over ${p.days} days.`
   return chart
 }
 export function candleInsight(candles:any[]) {
