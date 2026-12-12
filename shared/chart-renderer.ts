@@ -31,7 +31,7 @@ export type PrepareOptions = { logicalWidth?: number; logicalHeight?: number; id
 export type Hit = { index: number; x: number; y: number; title: string; lines: { label: string; value: string }[]; points?: { x: number; y: number; color: string }[]; crosshair?: boolean }
 const clamp = (x: number, lo=0, hi=1) => Math.max(lo, Math.min(hi, Number.isFinite(x) ? x : lo))
 const esc = (v: unknown) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
-const color = (v?: string) => C[v ?? 'blue'] ?? C.blue
+const color = (v?: string) => v && /^#[0-9a-f]{3,8}$/i.test(v) ? v : C[v ?? 'blue'] ?? C.blue
 const num = (x: number) => Number.isFinite(x) ? Math.round(x*100)/100 : 0
 const valid = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 const cdn = new Set(['coin-images.coingecko.com','assets.coingecko.com','assets.geckoterminal.com','images.geckoterminal.com'])
@@ -113,7 +113,7 @@ export function prepareChart(chart:ChartLike={},opts:PrepareOptions={}) {
   const {lo,hi,ticks}=axisScale(chart,series)
   const y=(v:number)=>bottom-(v-lo)/(hi-lo)*ph
   const categorical=['#2563eb','#c2410c','#15803d','#be185d','#7c3aed','#a16207','#475569','#0e7490','#b91c1c','#6b4e3d']
-  const colors=series.map((s,i)=>series.length>1?categorical[i%categorical.length]:color(s.color))
+  const colors=series.map((s,i)=>s.color?.startsWith('#')?color(s.color):series.length>1?categorical[i%categorical.length]:color(s.color))
   const dash=(i:number)=>i<4?'':` stroke-dasharray="${['7 3','3 3','9 3 2 3','2 3','12 4','4 2 1 2'][(i-4)%6]}"`
   const last=primary?.values.at(-1),first=primary?.values[0]
   const change=unit==='pct'&&valid(last)?last:valid(first)&&first!==0&&valid(last)?(last-first)/first*100:null
