@@ -1,4 +1,4 @@
-export type SeriesColor = 'blue' | 'violet' | 'pink' | 'teal' | 'indigo' | 'orange' | 'cyan' | 'up' | 'down'
+export type SeriesColor = 'blue' | 'violet' | 'pink' | 'teal' | 'indigo' | 'orange' | 'cyan' | 'up' | 'down' | `#${string}`
 export type SourceKind = 'coingecko' | 'geckoterminal'
 
 export type ChartSeries = { label: string; color: SeriesColor; image?: string; values: number[] }
@@ -76,7 +76,7 @@ export const HERO_CHART: ChartSpec = {
   xLabels: dayLabels(30),
   series: [
     { label: 'SOL', color: 'violet', values: toPct(walk(11, 30, 146, 0.035, 0.004)) },
-    { label: 'JUP', color: 'teal', values: toPct(walk(31, 30, 0.94, 0.05, 0.006)) },
+    { label: 'JUP', color: '#117733', values: toPct(walk(31, 30, 0.94, 0.05, 0.006)) },
   ],
 }
 
