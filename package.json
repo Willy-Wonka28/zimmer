@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Zimmer — chat-driven, animated, embeddable crypto charts backed by CoinGecko MCP and GeckoTerminal.",
+  "description": "Zimmer \u2014 chat-driven, animated, embeddable crypto charts backed by CoinGecko MCP and GeckoTerminal.",
   "scripts": {
     "test": "node --test \"tests/**/*.test.ts\"",
     "test:watch": "node --test --watch \"tests/**/*.test.ts\"",
@@ -14,7 +14,10 @@
     "server": "node server/index.ts",
     "typecheck": "tsc -p app/tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
     "build": "npm run typecheck && vite build app",
-    "preview": "vite preview app"
+    "preview": "vite preview app",
+    "fonts:prepare": "node scripts/prepare-fonts.mjs",
+    "prebuild": "npm run fonts:prepare",
+    "smoke:render": "node scripts/smoke-render.ts"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "1.1.0",

@@ -12,12 +12,14 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { RENDER_VERSION } from '../shared/chart-renderer.ts'
 
 type StoredArtifact = {
   chart: any
   attribution: any
   refresh?: any
   createdAt: number
+  exportVersion?: string
   hasGif: boolean
   hasMp4: boolean
 }
@@ -77,7 +79,7 @@ export function createPersistence({ dataDir }: { dataDir?: string } = {}) {
       }
     },
 
-    writeArtifact(id: string, artifact: { chart: any; attribution: any; refresh?: any; gif?: Buffer; mp4?: Buffer | null }) {
+    writeArtifact(id: string, artifact: { chart: any; attribution: any; refresh?: any; gif?: Buffer; mp4?: Buffer | null; exportVersion?: string }) {
       const safe = safeId(id)
       if (!enabled) return
       const meta: StoredArtifact = {
@@ -85,6 +87,7 @@ export function createPersistence({ dataDir }: { dataDir?: string } = {}) {
         attribution: artifact.attribution,
         ...(artifact.refresh ? { refresh: artifact.refresh } : {}),
         createdAt: Date.now(),
+        exportVersion: artifact.exportVersion,
         hasGif: Buffer.isBuffer(artifact.gif),
         hasMp4: Buffer.isBuffer(artifact.mp4),
       }
@@ -94,7 +97,7 @@ export function createPersistence({ dataDir }: { dataDir?: string } = {}) {
       save()
     },
 
-    readArtifact(id: string): { chart: any; attribution: any; refresh?: any; gif?: Buffer; mp4?: Buffer } | null {
+    readArtifact(id: string): { chart: any; attribution: any; refresh?: any; gif?: Buffer; mp4?: Buffer; exportVersion?: string } | null {
       const safe = safeId(id)
       const meta = state.artifacts[safe]
       if (!meta) return null
@@ -104,8 +107,9 @@ export function createPersistence({ dataDir }: { dataDir?: string } = {}) {
         chart: meta.chart,
         attribution: meta.attribution,
         ...(meta.refresh ? { refresh: meta.refresh } : {}),
-        ...(meta.hasGif && existsSync(gifPath) ? { gif: readFileSync(gifPath) } : {}),
-        ...(meta.hasMp4 && existsSync(mp4Path) ? { mp4: readFileSync(mp4Path) } : {}),
+        exportVersion: meta.exportVersion,
+        ...(meta.exportVersion===RENDER_VERSION && meta.hasGif && existsSync(gifPath) ? { gif: readFileSync(gifPath) } : {}),
+        ...(meta.exportVersion===RENDER_VERSION && meta.hasMp4 && existsSync(mp4Path) ? { mp4: readFileSync(mp4Path) } : {}),
       }
     },
   }

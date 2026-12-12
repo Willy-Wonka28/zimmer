@@ -195,6 +195,8 @@ test('generate_alternative keeps the original request and prepends the explanati
   assert.equal(r.ok, true)
   assert.equal(r.kind, 'chart')
   assert.match(r.text, /^Showing this as a line chart\./)
+  assert.equal(r.alternativeMessage, 'Showing this as a line chart.')
+  assert.doesNotMatch(r.chart.caption, /Showing this as a line chart/)
 })
 
 test('bubble plans keep their own computed caption and market source', async () => {

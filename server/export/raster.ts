@@ -1,94 +1,42 @@
-/** SVG → RGBA raster, used by both GIF and MP4 encoders. */
+/** SVG -> RGBA. Explicit local fonts; no system discovery, no browser. */
 import { Resvg } from '@resvg/resvg-js'
-
-import { CHART_LAYOUT } from './chart-svg.ts'
-
-export type Raster = {
-  width: number
-  height: number
-  /** Flat RGBA bytes, ready for gifenc or ffmpeg rawvideo. */
-  pixels: Uint8Array
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import type { Layout } from '../../shared/chart-renderer.ts'
+export type Raster={width:number;height:number;pixels:Uint8Array}
+const dir=process.env.ZIMMER_FONT_DIR||fileURLToPath(new URL('../../app/public/fonts/',import.meta.url))
+const fontFiles=['Inter-Regular.otf','Inter-Medium.otf','Inter-SemiBold.otf','Inter-Bold.otf','InstrumentSerif-Regular.ttf'].map(name=>join(dir,name))
+let verified=false
+function render(svg:string,width:number,background?:string):Raster{
+  const raster=new Resvg(svg,{fitTo:{mode:'width',value:width},...(background?{background}:{}),font:{fontFiles,loadSystemFonts:false,defaultFontFamily:'Inter'}}).render()
+  return {width:raster.width,height:raster.height,pixels:raster.pixels}
 }
-
-export function rasterizeSvg(svg: string, width: number, background?: string): Raster {
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: width },
-    ...(background ? { background } : {}),
-    font: {
-      loadSystemFonts: true,
-      defaultFontFamily: 'Inter',
-    },
-  })
-  const rendered = resvg.render()
-  return {
-    width: rendered.width,
-    height: rendered.height,
-    pixels: rendered.pixels,
-  }
+/** Reject a missing/invalid font setup instead of silently encoding blank text.
+ * Run once per export worker (and in the deployment smoke test). */
+export function assertFontsRenderable(){
+  if(verified)return
+  if(fontFiles.some(file=>!existsSync(file)))throw new Error('Chart fonts are missing. Run npm run fonts:prepare before exporting.')
+  const smoke=render('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="84"><text x="8" y="27" font-family="Inter" font-size="24" fill="#111111">Zimmer Chart</text><text x="8" y="70" font-family="Instrument Serif" font-size="30" fill="#111111">$61.5B</text></svg>',240)
+  const count=(start:number,end:number)=>{let dark=0;for(let y=start;y<end;y++)for(let x=0;x<smoke.width;x++){const i=(y*smoke.width+x)*4;if(smoke.pixels[i+3]>100&&smoke.pixels[i]<100)dark++}return dark}
+  if(count(0,40)<100||count(40,84)<100)throw new Error('Chart font rasterization failed; refusing to export blank labels.')
+  verified=true
 }
-
-/**
- * Blit a transparent overlay onto the static chart. Used for frame-stepped
- * charts (bar race) whose artwork changes rather than being wiped in.
- */
-export function composeOverlay(background: Raster, overlay: Raster): Uint8Array {
-  const out = new Uint8Array(background.pixels)
-  const src = overlay.pixels
-  for (let i = 0; i < src.length; i += 4) {
-    const a = src[i + 3]
-    if (a === 0) continue
-    if (a === 255) {
-      out[i] = src[i]
-      out[i + 1] = src[i + 1]
-      out[i + 2] = src[i + 2]
-      out[i + 3] = 255
-    } else {
-      const af = a / 255
-      out[i] = Math.round(src[i] * af + out[i] * (1 - af))
-      out[i + 1] = Math.round(src[i + 1] * af + out[i + 1] * (1 - af))
-      out[i + 2] = Math.round(src[i + 2] * af + out[i + 2] * (1 - af))
-      out[i + 3] = 255
-    }
+export function rasterizeSvg(svg:string,width:number,background?:string):Raster{assertFontsRenderable();return render(svg,width,background)}
+/** Blend transparent RGBA series onto the cached opaque background, using the
+ * exact same clip geometry as the browser. Never buffer a full animation. */
+export function composeReveal(background:Raster,series:Raster,progress:number,layout:Layout):Uint8Array{
+  if(background.width!==series.width||background.height!==series.height)throw new Error('Mismatched raster layers')
+  const width=background.width,height=background.height,out=new Uint8Array(background.pixels),src=series.pixels
+  const sx=width/layout.width,sy=height/layout.height
+  const x0=Math.max(0,Math.floor((layout.left-1)*sx)),x1=Math.min(width,Math.ceil((layout.right+1)*sx))
+  const y0=Math.max(0,Math.floor((layout.top-2)*sy)),y1=Math.min(height,Math.ceil((layout.bottom+2)*sy))
+  const revealX=Math.max(x0,Math.min(x1,Math.round((layout.left-1+(layout.right-layout.left+2)*Math.max(0,Math.min(1,progress)))*sx)))
+  for(let y=y0;y<y1;y++)for(let x=x0,i=(y*width+x0)*4;x<revealX;x++,i+=4){
+    const a=src[i+3];if(!a)continue
+    if(a===255){out[i]=src[i];out[i+1]=src[i+1];out[i+2]=src[i+2]}
+    else {const f=a/255;out[i]=Math.round(src[i]*f+out[i]*(1-f));out[i+1]=Math.round(src[i+1]*f+out[i+1]*(1-f));out[i+2]=Math.round(src[i+2]*f+out[i+2]*(1-f))}
+    out[i+3]=255
   }
   return out
 }
-
-/**
- * Compose the static chart with its series layer, revealing the series left to
- * right. Rasterising two layers once is far cheaper than re-rendering the whole
- * SVG for every animation frame.
- */
-export function composeReveal(background: Raster, series: Raster, progress: number): Uint8Array {
-  const width = background.width
-  const height = background.height
-  const out = new Uint8Array(background.pixels)
-  const scale = width / 1280
-  const x0 = Math.floor(CHART_LAYOUT.left * scale)
-  const x1 = Math.ceil(CHART_LAYOUT.right * scale)
-  const y0 = Math.floor(CHART_LAYOUT.top * scale)
-  const y1 = Math.ceil(CHART_LAYOUT.bottom * scale)
-  const revealX = Math.max(x0, Math.min(x1, Math.round(x0 + (x1 - x0) * progress)))
-  const src = series.pixels
-
-  for (let y = y0; y < y1; y++) {
-    let i = (y * width + x0) * 4
-    for (let x = x0; x < revealX; x++, i += 4) {
-      const a = src[i + 3]
-      if (a === 0) continue
-      if (a === 255) {
-        out[i] = src[i]
-        out[i + 1] = src[i + 1]
-        out[i + 2] = src[i + 2]
-        out[i + 3] = 255
-      } else {
-        const af = a / 255
-        out[i] = Math.round(src[i] * af + out[i] * (1 - af))
-        out[i + 1] = Math.round(src[i + 1] * af + out[i + 1] * (1 - af))
-        out[i + 2] = Math.round(src[i + 2] * af + out[i + 2] * (1 - af))
-        out[i + 3] = 255
-      }
-    }
-  }
-  return out
-}
-

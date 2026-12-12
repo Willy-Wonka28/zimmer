@@ -149,7 +149,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
       },
     ])
 
-    let reply: { text: string; chart?: ChartSpec; decline?: boolean }
+    let reply: { text: string; chart?: ChartSpec; decline?: boolean; alternativeMessage?: string }
 
     try {
       const res = await requestChart(prompt, account)
@@ -173,6 +173,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
         reply = {
           text: res.text ?? res.caption ?? 'Zimmer could not complete the request.',
           chart: res.chart,
+          alternativeMessage: res.alternativeMessage,
           decline: res.kind === 'decline',
         }
         if (typeof res.remaining === 'number') {
@@ -191,7 +192,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
       setMessages((m) =>
         m.map((msg) =>
           msg.id === id + 1
-            ? { ...msg, phase: 'done', text: reply.text, chart: reply.chart, decline: reply.decline }
+            ? { ...msg, phase: 'done', text: reply.text, chart: reply.chart, decline: reply.decline, alternativeMessage: reply.alternativeMessage }
             : msg,
         ),
       )
@@ -299,7 +300,7 @@ export default function Chat({ state, initialPrompt, wallet, onHome, onPricing }
                   )}
                   {m.text && (
                     <p className={`text-[15.5px] leading-relaxed ${m.decline ? 'text-muted' : 'text-ink'}`}>
-                      {m.text}
+                      {m.phase === 'done' && m.alternativeMessage && m.text.startsWith(m.alternativeMessage) ? <><em>{m.alternativeMessage}</em><span className="block mt-2">{m.text.slice(m.alternativeMessage.length).trim()}</span></> : m.text}
                       {m.phase === 'streaming' && (
                         <span className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[3px] bg-ink/60" />
                       )}

@@ -113,7 +113,7 @@ export function createPipeline(deps: any) {
       const intent={answerable:true,branch:'answer',tool,reason:explicit?'explicit structured MCP request':'model execution plan'}
       log.info?.('pipeline.chart_ready',{id,tool,chartType:plan.chartType,source})
       if(surface==='mcp')return {ok:true,kind:'artifact',artifact,quota,intent,...usage()}
-      return {ok:true,kind:'chart',text:plan.action==='generate_alternative'?`${plan.message}\n\n${caption}`:caption,chart,chartType:plan.chartType,params,caption,attribution,exports,embed,insight:chart.insight,quota,intent,dataSource:source,dataTool:tool,...usage()}
+      return {ok:true,kind:'chart',...(plan.action==='generate_alternative'?{alternativeMessage:plan.message}:{}),text:plan.action==='generate_alternative'?`${plan.message}\n\n${caption}`:caption,chart,chartType:plan.chartType,params,caption,attribution,exports,embed,insight:chart.insight,quota,intent,dataSource:source,dataTool:tool,...usage()}
     },
     async refreshArtifact(id:string,{maxAgeMs=180_000}: {maxAgeMs?:number}={}) {
       const original=deps.artifacts?.get(id)
@@ -158,14 +158,14 @@ export function buildChart(chartType:string,p:any,raw:any,template:any):any {
   if(chartType==='bar_race') {
     const list=raw?.seriesList
     if(!Array.isArray(list)||list.length!==(p.coins?.length??p.limit)||list.length<2||list.length>10)fail('Insufficient matching historical series.','DATA_UNAVAILABLE')
-    const normalized=list.map((s,i)=>{const values=numericSeries(s.values);return {label:String(s.label),values,timestamps:timestamps(s.timestamps,values.length),color:PALETTE[i%PALETTE.length],image:safeLogoUrl(s.image)}})
+    const normalized=list.map((s,i)=>{const values=numericSeries(s.values);return {id:String(s.id??s.label),label:String(s.label),values,timestamps:timestamps(s.timestamps,values.length),color:PALETTE[i%PALETTE.length],image:safeLogoUrl(s.image)}})
     const maps=normalized.map(s=>new Map(s.timestamps.map((t,i)=>[t,s.values[i]])))
     const common=normalized[0].timestamps.filter(t=>maps.every(m=>m.has(t)))
     if(common.length<2)fail('The requested assets have no matching historical timestamps.','DATA_UNAVAILABLE')
     const take=common.length>120?Array.from({length:120},(_,i)=>common[Math.round(i*(common.length-1)/119)]):common
     chart.series=normalized.map((s,i)=>({label:s.label,color:s.color,image:s.image,values:take.map(t=>maps[i].get(t))}))
     chart.timestamps=take;chart.xLabels=take.map(dateLabel)
-    chart.frames=take.map(t=>({label:dateLabel(t),items:normalized.map((s,i)=>({label:s.label,value:maps[i].get(t),color:s.color,image:s.image})).sort((a,b)=>b.value-a.value)}))
+    chart.frames=take.map(t=>({label:dateLabel(t),items:normalized.map((s,i)=>({id:s.id,label:s.label,value:maps[i].get(t),color:s.color,image:s.image})).sort((a,b)=>b.value-a.value)}))
     chart.title=`${p.category?`${p.category} · `:''}${metricLabel(p.metric)} race · ${p.days}d`
     chart.caption=p.category?`Historical ${metricLabel(p.metric)} of today's ${list.length} category leaders, at matching UTC observations.`:`Historical ${metricLabel(p.metric)} of ${list.length} coins at matching UTC observations.`
     return chart

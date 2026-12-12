@@ -1,8 +1,9 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Code, Copy, Download, Refresh } from 'iconoir-react'
 
-import { LiveChart } from './LiveChart'
+import { LiveChart, useChartWidth } from './LiveChart'
+import { ATTRIBUTION_IMAGE, prepareChart } from '../../../shared/chart-renderer'
 import type { ChartSpec } from '../data/charts'
 
 type ChartCardProps = {
@@ -63,7 +64,7 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
     setError('')
     try {
       const path = `/api/charts/${encodeURIComponent(chart.id)}/export?format=${format}`
-      const res = await fetch(path)
+      const res = await fetch(path, { cache: 'no-store' })
       if (!res.ok) { const body=await res.json().catch(()=>null); throw new Error(body?.error||'Export failed. Please try again.') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -83,7 +84,7 @@ export function ChartCard({ chart, interactive = true, compact = false }: ChartC
 
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
-      <div className={compact ? 'min-w-0 p-2.5 sm:p-3' : 'min-w-0 p-3 sm:p-5'}>
+      <div className="min-w-0">
         <LiveChart chart={chart} replayKey={replay} compact={compact} />
       </div>
 
@@ -166,29 +167,9 @@ export function AttributionFooter({
   sourceKind: ChartSpec['sourceKind']
   compact?: boolean
 }) {
-  const isOnchain = sourceKind === 'geckoterminal'
-  const href = 'https://www.coingecko.com/en/api'
-  const prefix = isOnchain ? 'On-chain data provided by' : 'Powered by'
-
-  return (
-    <div className={`flex justify-center border-t border-line bg-white ${compact ? 'px-3 py-1.5' : 'px-3 py-2.5 sm:px-4'}`}>
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer noopener"
-        className={`inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 text-faint transition-colors duration-200 ease-in-out hover:text-ink ${
-          compact ? 'text-[11.5px]' : 'text-[13px]'
-        }`}
-      >
-        <span className={`font-serif leading-none text-ink ${compact ? 'text-[14px]' : 'text-[16px] sm:text-[20px]'}`}>Zimmer</span>
-        <span className="leading-none text-faint">;</span>
-        <span>{prefix}</span>
-        <img
-          src="/brand/coingecko-api-lockup.svg"
-          alt="CoinGecko API"
-          className={`w-auto object-contain ${compact ? 'h-[18px]' : 'h-[22px] sm:h-[26px]'}`}
-        />
-      </a>
-    </div>
-  )
+  const {ref,width}=useChartWidth()
+  const svg=useMemo(()=>prepareChart({sourceKind},{logicalWidth:width,logo:ATTRIBUTION_IMAGE}).renderFrame({surface:'footer'}),[sourceKind,width])
+  return <div ref={ref} className="bg-white">
+    <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer noopener" className="zimmer-svg block" aria-label="Zimmer — CoinGecko API attribution" dangerouslySetInnerHTML={{__html:svg}}/>
+  </div>
 }
