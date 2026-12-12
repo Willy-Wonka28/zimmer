@@ -1,3 +1,4 @@
+import { log, redactDiagnostic } from '../logger.ts'
 /**
  * CoinGecko hosted MCP client (JSON-RPC over HTTP / Streamable HTTP).
  *
@@ -148,15 +149,16 @@ export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetc
       body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
     })
     if ([401,403,404].includes(res.status)) {
+      const detail=await res.text().catch(()=>'<unreadable response>');log.warn('coingecko.http_error',{method,status:res.status,detail:redactDiagnostic(detail)})
       discovered = null
       // The key/session pairing changed; renegotiate on the next call.
       active = null
       throw new Error(`CoinGecko MCP HTTP ${res.status}`)
     }
-    if (!res.ok) throw new Error(`CoinGecko MCP HTTP ${res.status}`)
+    if (!res.ok) {const detail=await res.text().catch(()=>'<unreadable response>');log.warn('coingecko.http_error',{method,status:res.status,detail:redactDiagnostic(detail)});throw new Error(`CoinGecko MCP HTTP ${res.status}`)}
     const text = await res.text()
     const payload = parseMaybeSse(text)
-    if (payload?.error) throw new Error(payload.error.message || 'MCP error')
+    if (payload?.error) {log.warn('coingecko.rpc_error',{method,error:redactDiagnostic(payload.error)});throw new Error(payload.error.message || 'MCP error')}
     return payload?.result ?? payload
   }
 
@@ -188,14 +190,18 @@ export function createCoinGeckoMcpClient({ url, apiKey = '', model = 'mcp', fetc
       return discover()
     },
     async call(tool, params) {
+      const started=Date.now()
+      try {
       const listing = await discover()
       const names = (listing?.tools ?? []).map((t) => t.name)
       if (names.includes('execute')) {
         const code = codeForTool(tool, params)
-        return normalizeExecute(tool, await rpc('tools/call', { name: 'execute', arguments: { code, intent: `Zimmer ${tool}` } }), params)
+        const result=normalizeExecute(tool, await rpc('tools/call', { name: 'execute', arguments: { code, intent: `Zimmer ${tool}` } }), params)
+        log.info('coingecko.adapter_result',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,summary:redactDiagnostic({coinId:result.coinId,category:result.category,reason:result.reason,matches:result.matches,scope:result.scope,observations:result.timestamps?.length,assets:result.seriesList?.map(s=>({id:s.id,observations:s.timestamps?.length}))??result.bubbles?.map(b=>b.id)})});return result
       }
-      if (names.includes(tool)) return normalizeExecute(tool, await rpc('tools/call', { name: tool, arguments: params }), params)
+      if (names.includes(tool)) {const result=normalizeExecute(tool, await rpc('tools/call', { name: tool, arguments: params }), params);log.info('coingecko.adapter_result',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,summary:redactDiagnostic({coinId:result.coinId,category:result.category,reason:result.reason,matches:result.matches,scope:result.scope,observations:result.timestamps?.length,assets:result.seriesList?.map(s=>({id:s.id,observations:s.timestamps?.length}))??result.bubbles?.map(b=>b.id)})});return result}
       throw new Error(`CoinGecko MCP does not expose a registered transport for ${tool}`)
+      } catch(err){log.error('coingecko.adapter_failed',{tool,params:redactDiagnostic(params),duration_ms:Date.now()-started,error:redactDiagnostic(err)});throw err}
     },
   }
 }
@@ -226,7 +232,7 @@ export function codeForTool(tool, params) {
     throw new Error('Unsupported historical metric')
   }
   const marketSelection = () => {
-    if (params.category) return `{vs_currency:'usd',category:${need(params.category)},order:'market_cap_desc',per_page:${integer(params.limit,2,10)},page:1}`
+    if (params.category) return `{vs_currency:'usd',${params.category==='global'?'':`category:${need(params.category)},`}order:'market_cap_desc',per_page:${integer(params.limit,2,10)},page:1}`
     if (!Array.isArray(params.coins)||params.coins.length<2||params.coins.length>10) throw new Error('Invalid coin list')
     params.coins.forEach(need)
     return `{vs_currency:'usd',ids:${q(params.coins.join(','))},per_page:10,page:1}`
@@ -234,6 +240,7 @@ export function codeForTool(tool, params) {
   switch(tool) {
     case 'resolve_pool': return `async function run(client) {const pools=[];for(let page=1;page<=10;page++){const res=await client.onchain.search.pools.get({query:${need(params.query)},network:${need(params.network)},page});if(!Array.isArray(res.data))throw new Error("Invalid pool search response");if(!res.data.length)return {pools};pools.push(...res.data);}return {pools,incomplete:true};}`
     case 'resolve_token': return `async function run(client) {let network;for(let page=1;page<=20;page++){const nets=await client.onchain.networks.get({page});network=nets.data.find(n=>n.id===${need(params.network)});if(network||nets.data.length===0)break;}if(!network?.attributes?.coingecko_asset_platform_id)return {tokenAddress:null};const coin=await client.coins.getID(${need(params.coinId)},{localization:false,tickers:false,market_data:false,community_data:false,developer_data:false,sparkline:false});return {tokenAddress:coin.id===${need(params.coinId)}?coin.platforms?.[network.attributes.coingecko_asset_platform_id]??null:null};}`
+    case 'resolve_category': return `async function run(client) {return {categories:await client.coins.categories.getList()};}`
     case 'resolve_coin': return `async function run(client) { const result = await client.search.get({query:${need(params.query)}}); return {coins:result.coins}; }`
     case 'get_coin_market_chart': {
       const id=need(params.coinId), field=metricField(params.metric), days=integer(params.days,1,365)
@@ -257,6 +264,14 @@ export function codeForTool(tool, params) {
     case 'get_coin_bubbles': {
       const selection=marketSelection()
       if (!['1h','24h','7d','14d','30d','200d','1y'].includes(params.window)||!['market_cap','volume'].includes(params.metric)) throw new Error('Unsupported bubble parameters')
+      const ranked=params.category&&params.ranking&&params.ranking!=='market_cap'
+      if(ranked){
+        const ranking=params.ranking
+        if(!['volume','absolute_change','gainers','losers'].includes(ranking))throw new Error('Unsupported bubble ranking')
+        const field=`price_change_percentage_${params.window}_in_currency`
+        const category=params.category==='global'?'':`category:${need(params.category)},`
+        return `async function run(client) {const seen=new Map();let complete=false;for(let page=1;page<=3;page++){const rows=await client.coins.markets.get({vs_currency:'usd',${category}order:${q(ranking==='volume'?'volume_desc':'market_cap_desc')},per_page:100,page,price_change_percentage:${q(params.window)}});if(!Array.isArray(rows))throw new Error('Invalid market rows');for(const r of rows)seen.set(r.id,r);if(rows.length<100){complete=true;break;}}const rows=[...seen.values()];const eligible=rows.filter(r=>typeof r[${q(field)}]==='number'&&Number.isFinite(r[${q(field)}])&&typeof r[${q(params.metric==='volume'?'total_volume':'market_cap')}]==='number'&&Number.isFinite(r[${q(params.metric==='volume'?'total_volume':'market_cap')}])&&r[${q(params.metric==='volume'?'total_volume':'market_cap')}]>=0${ranking==='volume'?`&&typeof r.total_volume==='number'&&Number.isFinite(r.total_volume)&&r.total_volume>=0`:''}${ranking==='gainers'?`&&r[${q(field)}]>0`:ranking==='losers'?`&&r[${q(field)}]<0`:''});const score=r=>${ranking==='volume'?'r.total_volume':ranking==='absolute_change'?`Math.abs(r[${q(field)}])`:ranking==='losers'?`-r[${q(field)}]`:`r[${q(field)}]`};eligible.sort((a,b)=>score(b)-score(a)||String(a.id).localeCompare(String(b.id)));return {markets:eligible.slice(0,${integer(params.limit,2,10)}),scope:{scanned:rows.length,eligible:eligible.length,complete,order:${q(ranking==='volume'?'volume':'market cap')}}};}`
+      }
       return `async function run(client) {const markets=await client.coins.markets.get({...${selection},price_change_percentage:${q(params.window)}});return {markets};}`
     }
     case 'get_pool_ohlcv':
@@ -281,10 +296,10 @@ function exactCoinRows(rows, params) {
   if (!Array.isArray(rows)) throw new Error('Missing market data')
   const expected = params.coins ?? []
   if (expected.length) {
-    if (expected.some(id=>rows.filter(r=>r.id===id).length!==1)) throw new Error('Requested coin data is missing')
+    if (expected.some(id=>rows.filter(r=>r.id===id).length!==1)) throw new Error(`Requested coin data is missing: ${expected.filter(id=>rows.filter(r=>r.id===id).length!==1).join(', ')}; returned: ${rows.map(r=>r.id).join(', ')}`)
     return expected.map(id=>rows.find(r=>r.id===id))
   }
-  if (rows.length!==params.limit || new Set(rows.map(r=>r.id)).size!==rows.length) throw new Error('Incomplete category ranking')
+  if (rows.length>params.limit || rows.length<2 || new Set(rows.map(r=>r.id)).size!==rows.length) throw new Error('Incomplete category ranking')
   return rows
 }
 function coinInfo(coin, id) {
@@ -314,6 +329,11 @@ export function normalizeExecute(tool, result, params) {
       return addresses.length===1?{poolAddress:addresses[0]}:{poolAddress:null,reason:addresses.length?'ambiguous':'not_found'}
     }
     case 'resolve_token': return {tokenAddress:typeof payload?.tokenAddress==='string'&&payload.tokenAddress.trim()?payload.tokenAddress:null}
+    case 'resolve_category': {
+      const query=String(params.query).trim().toLowerCase();const rows=Array.isArray(payload?.categories)?payload.categories:[]
+      const matches=rows.filter(r=>typeof r?.category_id==='string'&&[r.category_id,r.name].some(v=>typeof v==='string'&&v.trim().toLowerCase()===query))
+      return matches.length===1?{category:matches[0].category_id,name:matches[0].name}:{category:null,reason:matches.length?'ambiguous':'not_found'}
+    }
     case 'resolve_coin': {
       const query=String(params.query).trim().toLowerCase()
       const rows=Array.isArray(payload?.coins)?payload.coins:[]
@@ -321,10 +341,10 @@ export function normalizeExecute(tool, result, params) {
       const exact=(field:string)=>unique(rows.filter(c=>typeof c?.[field]==='string'&&c[field].trim().toLowerCase()===query))
       // Canonical IDs are unambiguous even when several tokens share a name or
       // symbol (for example "bitcoin", "solana", "ethereum" in search results).
-      for (const field of ['id','symbol','name']) {
+      for (const field of ['id','name','symbol']) {
         const matches=exact(field)
         if(matches.length===1)return {coinId:matches[0].id,assetName:matches[0].name}
-        if(matches.length>1)return {coinId:null,reason:'ambiguous'}
+        if(matches.length>1)return {coinId:null,reason:'ambiguous',matches:matches.map(c=>({id:c.id,name:c.name,symbol:c.symbol}))}
       }
       // Approximate search hits are never sufficient to confirm identity.
       return {coinId:null,reason:'not_found'}
@@ -341,13 +361,13 @@ export function normalizeExecute(tool, result, params) {
     }
     case 'get_coins_market_chart': {
       const rows=exactCoinRows(payload?.series,params)
-      const normalized=rows.map((row,i)=>{const points=toPairs(row.points);if(points.length<2)throw new Error('Missing historical series');return {id:row.id,label:String(row.symbol||row.name||row.id).toUpperCase(),color:['violet','blue','orange','indigo','cyan'][i%5],image:row.image,values:points.map(p=>p[1]),timestamps:points.map(p=>p[0])}})
+      const normalized=rows.map((row,i)=>{let points;try{points=toPairs(row.points)}catch(err){throw new Error(`Invalid history for ${row.id}: ${err?.message??err}`)}if(points.length<2)throw new Error(`Missing historical series for ${row.id}`);return {id:row.id,label:String(row.symbol||row.name||row.id).toUpperCase(),color:['violet','blue','orange','indigo','cyan'][i%5],image:row.image,values:points.map(p=>p[1]),timestamps:points.map(p=>p[0])}})
       return {series:normalized[0].values,seriesList:normalized,timestamps:normalized[0].timestamps,xLabels:normalized[0].timestamps.map(t=>labelFromTs(t,true))}
     }
     case 'get_coin_bubbles': {
       const rows=exactCoinRows(payload?.markets,params)
       const bubbles=rows.map(row=>{const change=row[`price_change_percentage_${params.window}_in_currency`]??(params.window==='24h'?row.price_change_percentage_24h:undefined);const size=params.metric==='volume'?row.total_volume:row.market_cap;if(!number(change)||!number(size)||size<0)throw new Error('Requested bubble statistic unavailable');return {label:String(row.symbol||row.name||row.id).toUpperCase(),id:row.id,x:change,y:row.total_volume,r:size,color:change>=0?'up':'down',image:row.image}})
-      return {series:bubbles.map(b=>b.r),bubbles,xLabels:bubbles.map(b=>b.label)}
+      return {series:bubbles.map(b=>b.r),bubbles,xLabels:bubbles.map(b=>b.label),scope:payload?.scope}
     }
     case 'get_token_holders_chart': {
       const points=toPairs(payload?.holders)

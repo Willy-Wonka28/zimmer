@@ -22,9 +22,12 @@ Writers and newsletters can drop the iframe embed straight into any post and it 
 Sign in with a wallet, then paste any of these:
 
 1. **Line / Price / Pool volume / Holders**: `Solana market cap over the last 90 days`, `Bitcoin price over the last 7 days`, or `JUP holder history last 30 days`
-2. **Candlestick (Coin or Pool OHLCV)**: `Bitcoin 4-hour OHLC candles, last 7 days`
-3. **Bubble clusters**: `Which Solana tokens are moving the most this week? Bubble chart please`
-4. **Racing chart**: `Race the top 10 memecoins by market cap over the last 90 days`, `Animated bar race: SOL vs JUP vs WIF market cap, last 30 days`, or `Rank Bitcoin, Ethereum, Solana and Dogecoin by price over the last month`
+2. **Multi-line comparison**: `ETH vs SOL, last 7 days` or `SOL vs jitoSOL, last 7 days`
+3. **Candlestick (Coin or Pool OHLCV)**: `Bitcoin 4-hour OHLC candles, last 7 days`
+4. **Bubble clusters**: `Which Solana tokens are moving the most this week? Bubble chart please`
+5. **Racing chart**: `Race the top 10 memecoins by market cap over the last 90 days`, `Animated bar race: SOL vs JUP vs WIF market cap, last 30 days`, or `Rank Bitcoin, Ethereum, Solana and Dogecoin by price over the last month`
+
+Default group size is 10 when no count or explicit asset list is specified. Historical races use 4h observations for 1–7 days and daily observations for longer periods unless specified otherwise.
 
 ## Roadmap
 

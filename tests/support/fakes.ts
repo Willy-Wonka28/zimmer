@@ -34,6 +34,7 @@ export function createFakeMcp({ resolve = { solana: 'solana', bitcoin: 'bitcoin'
     async call(tool: string, params: any) {
       calls.push({ tool, params })
       switch (tool) {
+        case 'resolve_category': return {category:params.query,name:params.query}
         case 'resolve_coin': {
           const key = String(params.query ?? '').toLowerCase()
           const id = resolve[key]
@@ -63,7 +64,8 @@ export function createFakeMcp({ resolve = { solana: 'solana', bitcoin: 'bitcoin'
           const ids: string[] = Array.isArray(params.coins)
             ? params.coins
             : Array.from({ length: Number(params.limit ?? 2) }, (_, i) => `coin-${i}`)
-          const timestamps = makeTimestamps(6)
+          const step=({'1h':3600000,'4h':14400000,'12h':43200000,'1d':86400000})[params.granularity??(params.days<=7?'4h':'1d')]
+          const timestamps = makeTimestamps(6,step)
           const rows = ids.map((id, i) => ({
             id,
             label: id.toUpperCase(),
