@@ -37,7 +37,6 @@ CoinGecko powers every number in Zimmer.
 - Asset and category resolution, market history, OHLCV, DEX pool volume and holder data come from CoinGecko MCP.
 - The planner selects a specialized tool once. The backend validates the plan and runs a deterministic adapter.
 - Live charts refresh every 180 seconds. GIF and MP4 exports use the same renderer and data.
-- Public MCP fallback is built in. A Pro key is optional.
 - Every chart keeps the official CoinGecko API attribution.
 
 ## How Solana is used
@@ -45,16 +44,7 @@ CoinGecko powers every number in Zimmer.
 Solana is core infrastructure, not decoration.
 
 - Phantom and Solflare wallet connection identifies users for the free chart tier.
-- SOL payments are verified on-chain for Pro and Flo credits, including destination, amount, payer, age and replay checks.
 - Solana token contracts, holder history and DEX pool OHLCV come through CoinGecko on-chain data.
-
-## Execution
-
-- One planning call per request. No regex fallback, second model, model-written SQL or model-generated code.
-- All chart math, captions, attribution and exports are computed in code.
-- Malformed plans, unresolved assets and missing data fail closed.
-- 134 tests pass, along with typecheck, production build and native raster smoke checks.
-- One shared SVG renderer serves the website, iframe, GIF and MP4.
 
 ## Try it yourself
 
@@ -80,6 +70,8 @@ npm run fonts:prepare
 npm run dev
 ```
 
+`npm run fonts:prepare` downloads the Inter and Instrument Serif font files into `app/public/fonts/` (gitignored), so every chart renders with local fonts instead of fetching them at runtime.
+
 Open `http://localhost:5173`. The API and MCP server run on `http://localhost:8787`.
 
 Production:
@@ -98,5 +90,6 @@ docker run --env-file .env -p 8787:8787 zimmer
 
 ## Roadmap
 
+- Public launch.
 - MCP hardening and documentation as the integration surface matures.
 - More chart presets and richer insight text.
