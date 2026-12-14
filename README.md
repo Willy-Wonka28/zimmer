@@ -90,6 +90,6 @@ docker run --env-file .env -p 8787:8787 zimmer
 
 ## Roadmap
 
+- Public launch.
 - MCP hardening and documentation as the integration surface matures.
 - More chart presets and richer insight text.
-- Public launch.
