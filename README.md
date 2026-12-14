@@ -46,6 +46,15 @@ Solana is core infrastructure, not decoration.
 - Phantom and Solflare wallet connection identifies users for the free chart tier.
 - Solana token contracts, holder history and DEX pool OHLCV come through CoinGecko on-chain data.
 
+## Zimmer's Nerdy Bits
+
+Zimmer is three pieces: a planner, an executor and one renderer.
+
+1. **Plan.** Your prompt goes to one model call with a fixed menu of chart tools: line, comparison, candles, bubble, race, pool volume, holders, clarify or decline. The model picks one and returns a structured plan with metric, assets, timeframe and interval. It never writes prices.
+2. **Execute.** The backend validates the plan, resolves every asset and category to CoinGecko IDs, then runs deterministic adapters against CoinGecko MCP, CoinGecko's structured data gateway. DEX pool volume and token holder history use CoinGecko on-chain data. Ambiguous assets or missing data fail closed.
+3. **Compute.** Statistics, winners, labels and the one-line caption are calculated in code from the returned observations. Comparisons align timestamps into common UTC buckets, gaps are disclosed, and no points are fabricated.
+4. **Render.** One shared SVG renderer draws every surface. The app animates it live, embeds refresh it every 180 seconds, and GIF/MP4 exports rasterize the same SVG with resvg, gifenc and FFmpeg. No headless browser.
+
 ## Try it yourself
 
 Sign in with a wallet, then paste any of these:
@@ -58,7 +67,7 @@ Sign in with a wallet, then paste any of these:
 
 ## Run it yourself
 
-Requires Node 22+.
+Requires Node 22.18+ (scripts run `.ts` files directly using Node's built-in type stripping).
 
 Copy [.env.example](.env.example) to `.env` and fill in the required values. Every required and optional setting is documented there.
 
