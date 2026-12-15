@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://zimmered.vercel.app">Website</a> ·
-  <a href="">Video Demo</a> ·
+  <a href="https://x.com/willy_wonka_28/status/2132780433402105882">Video Demo</a> ·
   <a href="https://zimmer-prod.up.railway.app/mcp">MCP Endpoint (BETA)</a>
 </p>
 
