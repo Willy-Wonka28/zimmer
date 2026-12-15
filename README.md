@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="">Video Demo</a>
+  <a href="https://x.com/willy_wonka_28/status/2132780433402105882">Video Demo</a>
 </p>
 
 ---
