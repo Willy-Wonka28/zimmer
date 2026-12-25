@@ -65,38 +65,6 @@ Sign in with a wallet, then paste any of these:
 4. **Bubble clusters**: `Which Solana tokens are moving the most this week? Bubble chart please`
 5. **Racing chart**: `Race the top 10 memecoins by market cap over the last 90 days`, `Animated bar race: SOL vs JUP vs WIF market cap, last 30 days`, or `Rank Bitcoin, Ethereum, Solana and Dogecoin by price over the last month`
 
-## Run it yourself
-
-Requires Node 22.18+ (scripts run `.ts` files directly using Node's built-in type stripping).
-
-Copy [.env.example](.env.example) to `.env` and fill in the required values. Every required and optional setting is documented there.
-
-```bash
-git clone https://github.com/Willy-Wonka28/zimmer.git
-cd zimmer
-npm install
-npm run fonts:prepare
-npm run dev
-```
-
-`npm run fonts:prepare` downloads the Inter and Instrument Serif font files into `app/public/fonts/` (gitignored), so every chart renders with local fonts instead of fetching them at runtime.
-
-Open `http://localhost:5173`. The API and MCP server run on `http://localhost:8787`.
-
-Production:
-
-```bash
-npm run build
-npm run server
-```
-
-Docker:
-
-```bash
-docker build -t zimmer .
-docker run --env-file .env -p 8787:8787 zimmer
-```
-
 ## Roadmap
 
 - Public launch.
